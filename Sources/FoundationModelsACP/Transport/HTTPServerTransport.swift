@@ -33,8 +33,13 @@ import Synchronization
 /// `AgentSideConnection` gives them to the agent. The server does not judge
 /// the token: the host decides the trust of each connection from it.
 ///
+/// With the default parameters, the server listens on every interface, so any
+/// peer that can reach the port can connect. The server reads the body of a
+/// request into memory before anything judges its token. Thus the host must
+/// choose the largest body (`maximumBodyBytes`); there is no default.
+///
 /// ```swift
-/// let server = try HTTPServerTransport(port: 8080)
+/// let server = try HTTPServerTransport(port: 8080, maximumBodyBytes: largestBodyOfThisHost)
 /// _ = try await server.start()
 /// for await transport in server.connections {
 ///     let connection = await AgentSideConnection(stream: transport) { connection in
@@ -77,16 +82,16 @@ public final class HTTPServerTransport: Sendable {
     ///   - parameters: The protocol stack. The default is plain TCP; give
     ///     TLS options here to serve HTTPS.
     ///   - maximumBodyBytes: The largest body that a request can have; a
-    ///     larger request gets `413`. `nil`, the default, is no limit,
-    ///     because ACP gives none. The server holds a body in memory until it
-    ///     is complete, so a host that serves clients it does not trust gives
-    ///     the limit that its memory allows.
+    ///     larger request gets `413`. ACP gives no limit, so the host gives
+    ///     the limit that its memory allows. `nil` is no limit: give it only
+    ///     when each peer that can reach the port is trusted, because a peer
+    ///     can then fill the memory of the process.
     ///   - logger: Diagnostic sink; it never gets a bearer token.
     /// - Throws: An `NWError` when the parameters cannot listen on `port`.
     public init(
         port: NWEndpoint.Port = .any,
         parameters: NWParameters = .tcp,
-        maximumBodyBytes: Int? = nil,
+        maximumBodyBytes: Int?,
         logger: ACPLogger = .disabled
     ) throws {
         listener = try NWListener(using: parameters, on: port)

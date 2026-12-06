@@ -163,6 +163,10 @@ struct HTTPRequest: Sendable {
 /// until a later chunk completes it.
 struct HTTPRequestParser {
     /// The largest header section that the parser accepts: 64 KiB.
+    ///
+    /// This is a protection limit: a peer that is not trusted must not fill
+    /// the memory with a header that has no end. The number has no
+    /// measurement. A larger header is refused with `431`, so the peer knows.
     static let maximumHeaderBytes = 65_536
 
     /// The largest body that the parser accepts, or `nil` for no limit. ACP
@@ -179,7 +183,7 @@ struct HTTPRequestParser {
     ///
     /// - Parameter maximumBodyBytes: The largest body to accept, or `nil` for
     ///   no limit.
-    init(maximumBodyBytes: Int? = nil) {
+    init(maximumBodyBytes: Int?) {
         self.maximumBodyBytes = maximumBodyBytes
     }
 

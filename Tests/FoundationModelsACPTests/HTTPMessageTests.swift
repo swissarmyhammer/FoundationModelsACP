@@ -19,7 +19,7 @@ private let postRequest = "POST /acp HTTP/1.1\r\nHost: localhost\r\nContent-Leng
 // MARK: - Parsing requests
 
 @Test func aCompleteRequestParsesToItsMethodTargetHeadersAndBody() throws {
-    var parser = HTTPRequestParser()
+    var parser = HTTPRequestParser(maximumBodyBytes: nil)
 
     let requests = try parser.append(wire(postRequest))
 
@@ -32,7 +32,7 @@ private let postRequest = "POST /acp HTTP/1.1\r\nHost: localhost\r\nContent-Leng
 }
 
 @Test func aRequestSplitAcrossChunksParsesWhenItsLastByteArrives() throws {
-    var parser = HTTPRequestParser()
+    var parser = HTTPRequestParser(maximumBodyBytes: nil)
     let bytes = wire(postRequest)
 
     let early = try parser.append(bytes.prefix(bytes.count - 1))
@@ -43,7 +43,7 @@ private let postRequest = "POST /acp HTTP/1.1\r\nHost: localhost\r\nContent-Leng
 }
 
 @Test func twoPipelinedRequestsParseInOrder() throws {
-    var parser = HTTPRequestParser()
+    var parser = HTTPRequestParser(maximumBodyBytes: nil)
 
     let requests = try parser.append(wire(postRequest + "GET /acp HTTP/1.1\r\n\r\n"))
 
@@ -51,7 +51,7 @@ private let postRequest = "POST /acp HTTP/1.1\r\nHost: localhost\r\nContent-Leng
 }
 
 @Test func aHeaderNameMatchesInAnyCase() throws {
-    var parser = HTTPRequestParser()
+    var parser = HTTPRequestParser(maximumBodyBytes: nil)
 
     let request = try #require(try parser.append(wire("GET / HTTP/1.1\r\nACP-CONNECTION-ID: abc\r\n\r\n")).first)
 
@@ -59,7 +59,7 @@ private let postRequest = "POST /acp HTTP/1.1\r\nHost: localhost\r\nContent-Leng
 }
 
 @Test func aRequestWithNoContentLengthHasAnEmptyBody() throws {
-    var parser = HTTPRequestParser()
+    var parser = HTTPRequestParser(maximumBodyBytes: nil)
 
     let request = try #require(try parser.append(wire("DELETE /acp HTTP/1.1\r\n\r\n")).first)
 
@@ -67,7 +67,7 @@ private let postRequest = "POST /acp HTTP/1.1\r\nHost: localhost\r\nContent-Leng
 }
 
 @Test func aChunkedRequestBodyIsRefused() {
-    var parser = HTTPRequestParser()
+    var parser = HTTPRequestParser(maximumBodyBytes: nil)
 
     #expect(throws: HTTPParseError.unsupportedTransferEncoding) {
         try parser.append(wire("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"))
@@ -75,7 +75,7 @@ private let postRequest = "POST /acp HTTP/1.1\r\nHost: localhost\r\nContent-Leng
 }
 
 @Test func aMalformedRequestLineIsRefused() {
-    var parser = HTTPRequestParser()
+    var parser = HTTPRequestParser(maximumBodyBytes: nil)
 
     #expect(throws: HTTPParseError.malformed) {
         try parser.append(wire("NOT-HTTP\r\n\r\n"))
@@ -83,7 +83,7 @@ private let postRequest = "POST /acp HTTP/1.1\r\nHost: localhost\r\nContent-Leng
 }
 
 @Test func anInvalidContentLengthIsRefused() {
-    var parser = HTTPRequestParser()
+    var parser = HTTPRequestParser(maximumBodyBytes: nil)
 
     #expect(throws: HTTPParseError.malformed) {
         try parser.append(wire("POST / HTTP/1.1\r\nContent-Length: -2\r\n\r\n"))
@@ -91,7 +91,7 @@ private let postRequest = "POST /acp HTTP/1.1\r\nHost: localhost\r\nContent-Leng
 }
 
 @Test func aHeaderSectionPastTheLimitIsRefused() {
-    var parser = HTTPRequestParser()
+    var parser = HTTPRequestParser(maximumBodyBytes: nil)
     let oversized = Data(repeating: UInt8(ascii: "a"), count: HTTPRequestParser.maximumHeaderBytes + 1)
 
     #expect(throws: HTTPParseError.headerTooLarge) {
@@ -108,8 +108,8 @@ private let postRequest = "POST /acp HTTP/1.1\r\nHost: localhost\r\nContent-Leng
     }
 }
 
-@Test func aBodyHasNoLimitByDefault() throws {
-    var parser = HTTPRequestParser()
+@Test func aBodyHasNoLimitWhenTheHostGivesNone() throws {
+    var parser = HTTPRequestParser(maximumBodyBytes: nil)
     let body = Data(repeating: UInt8(ascii: "a"), count: 16_777_217)  // One byte more than the limit of before.
 
     #expect(try parser.append(wire("POST / HTTP/1.1\r\nContent-Length: \(body.count)\r\n\r\n")).isEmpty)
@@ -165,7 +165,7 @@ private let postRequest = "POST /acp HTTP/1.1\r\nHost: localhost\r\nContent-Leng
     // in place of the status line lets the request parser read it back.
     let written = response.serialized()
     let headerSection = try #require(String(data: written, encoding: .utf8)?.split(separator: "\r\n", maxSplits: 1).last)
-    var parser = HTTPRequestParser()
+    var parser = HTTPRequestParser(maximumBodyBytes: nil)
 
     let parsed = try #require(try parser.append(wire("POST / HTTP/1.1\r\n" + headerSection)).first)
 

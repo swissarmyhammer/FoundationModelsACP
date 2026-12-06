@@ -81,7 +81,7 @@ private final class LiveServer: Sendable {
     ///
     /// - Throws: An error when the server cannot listen.
     init() async throws {
-        let server = try HTTPServerTransport()
+        let server = try HTTPServerTransport(maximumBodyBytes: nil)
         let port = try await server.start()
         let record = HostRecord()
         host = Task {
