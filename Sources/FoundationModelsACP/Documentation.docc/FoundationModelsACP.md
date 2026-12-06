@@ -39,3 +39,4 @@ connection over a transport, a merge engine that builds session state from
 - ``SessionSearchChunker``
 - ``SessionSearchChunk``
 - ``SessionEntry/ID/searchHitID``
+- ``SessionEntry/messageNumbers(of:)``

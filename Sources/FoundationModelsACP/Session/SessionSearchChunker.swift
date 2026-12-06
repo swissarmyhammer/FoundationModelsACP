@@ -1,7 +1,8 @@
 import Foundation
 
-/// One search chunk of a session transcript: a part of one turn, with one
-/// kind. (D207 (a) of Testudo.)
+/// One search item of a session transcript: one message, which is one entry
+/// of the merge engine. (D207 (a) of Testudo, changed by the user on
+/// 2026-12-06: an item is one message, whatever its length.)
 ///
 /// ``SessionSearchChunker`` makes the chunks from the entries of a
 /// ``SessionMergeEngine``. The server and the app use the same chunker, so
@@ -12,7 +13,7 @@ public struct SessionSearchChunk: Sendable, Hashable {
     public enum Kind: String, Sendable, Hashable, CaseIterable {
         /// A prompt of the user.
         case user
-        /// The agent messages of a turn that follow one another.
+        /// A response of the agent.
         case agent
         /// A message from another session, or to another session.
         case message
@@ -21,12 +22,13 @@ public struct SessionSearchChunk: Sendable, Hashable {
         case tool
         /// A plan: the text of its items.
         case plan
-        /// The thoughts of a turn that follow one another.
+        /// A thought of the agent.
         case thought
     }
 
-    /// One entry of a chunk, with the part of ``SessionSearchChunk/text``
-    /// that comes from it.
+    /// An entry that gives text to a chunk, with the part of
+    /// ``SessionSearchChunk/text`` that comes from it. Only a tool call has
+    /// more than one: its own entry and the terminals that it names.
     public struct EntryRange: Sendable, Hashable {
         /// The identifier of the entry. ``SessionEntry/ID/searchHitID`` is
         /// its text form.
@@ -47,13 +49,21 @@ public struct SessionSearchChunk: Sendable, Hashable {
         }
     }
 
+    /// The identifier of the entry of the chunk. It is unique in the session,
+    /// and it does not change when the transcript grows.
+    /// ``SessionEntry/ID/searchHitID`` is its text form.
+    public var id: SessionEntry.ID
+
+    /// The number of the message in its session, from 1, as
+    /// ``SessionEntry/messageNumbers(of:)`` gives it. It does not change when
+    /// the transcript grows. An entry with no chunk also has a number, so the
+    /// numbers of the chunks can have gaps.
+    public var number: Int
+
     /// The turn of the chunk. It is 0 for the entries before the first
     /// prompt. A user message, and a message that this session received from
     /// another session, start a new turn.
     public var turn: Int
-
-    /// The place of the chunk in the session, from 0.
-    public var ordinal: Int
 
     /// The kind of the chunk.
     public var kind: Kind
@@ -63,25 +73,27 @@ public struct SessionSearchChunk: Sendable, Hashable {
     /// other kinds.
     public var author: String?
 
-    /// The date of the first entry of the chunk that has a date, or `nil`.
+    /// The date of the message, or `nil`. For a tool call with no date, it is
+    /// the date of the first terminal in ``entries`` that has one.
     public var date: Date?
 
     /// The title of a tool call. Empty for the other kinds, and for a
     /// terminal that no tool call names.
     public var title: String
 
-    /// The text of the chunk. It has at most
-    /// ``SessionSearchChunker/maximumChunkLength`` characters.
+    /// All of the text of the message. It is not cut. The search cuts a long
+    /// text for its embedder.
     public var text: String
 
-    /// The entries of the chunk, in the order of the text, with their
+    /// The entries that give the text, in the order of the text, with their
     /// ranges.
     public var entries: [EntryRange]
 
     /// Makes a chunk.
     public init(
+        id: SessionEntry.ID,
+        number: Int,
         turn: Int,
-        ordinal: Int,
         kind: Kind,
         author: String?,
         date: Date?,
@@ -89,8 +101,9 @@ public struct SessionSearchChunk: Sendable, Hashable {
         text: String,
         entries: [EntryRange]
     ) {
+        self.id = id
+        self.number = number
         self.turn = turn
-        self.ordinal = ordinal
         self.kind = kind
         self.author = author
         self.date = date
@@ -100,38 +113,29 @@ public struct SessionSearchChunk: Sendable, Hashable {
     }
 }
 
-/// Makes the search chunks of a session transcript. (D207 (a) of Testudo.)
+/// Makes the search chunks of a session transcript: at most one for each entry
+/// of the merge engine. (D207 (a) of Testudo.)
 ///
+/// The merge engine joins the stream parts of one message, so one response of
+/// the agent is one chunk. The chunker joins no messages and cuts no text.
 /// The rules:
 ///
 /// - Each user message is one chunk of the kind `user`. A user message with
 ///   `_meta.sah.message` (``SAH/SessionMessage``) came from another session:
 ///   it is a chunk of the kind `message`, with its sender as the author.
-/// - The agent messages of a turn that follow one another are one chunk of
-///   the kind `agent`.
+/// - Each agent message is one chunk of the kind `agent`, and each thought is
+///   one chunk of the kind `thought`.
 /// - Each `session_message` entry is one chunk of the kind `message`, with
 ///   its sender as the author.
-/// - Each tool call is one chunk or more of the kind `tool`: the title, the
+/// - Each tool call is one chunk of the kind `tool`: the title, the
 ///   text content, the output of its terminals and the patch text of its
-///   diffs (the changed paths when a diff has no patch). All of the text is
-///   in the chunks, whatever its length. A terminal that a tool call names
-///   is in the chunk of that tool call. A terminal that no tool call names
-///   is a `tool` chunk of its own.
+///   diffs (the changed paths when a diff has no patch). A terminal that a
+///   tool call names is in the chunk of that tool call. A terminal that no
+///   tool call names is a `tool` chunk of its own.
 /// - Each plan is one chunk of the kind `plan`: the text of its items, one
 ///   for each line.
-/// - The thoughts of a turn that follow one another are one chunk of the
-///   kind `thought`.
-/// - A compaction and an unknown entry make no chunk.
-///
-/// Any other chunk between two agent messages (or two thoughts) cuts them.
-/// The entries of one chunk are separated by a blank line. A text longer
-/// than ``maximumChunkLength`` becomes more chunks of the same kind, cut at
-/// the end of a line, or at a space when a line is longer, or at the limit
-/// when the text has no space.
+/// - A compaction, an unknown entry, and an entry with no text make no chunk.
 public enum SessionSearchChunker {
-    /// The maximum length of the text of a chunk, in characters.
-    public static let maximumChunkLength = 2_000
-
     /// Makes the chunks of the entries of a transcript.
     ///
     /// The function is pure: the same entries and dates always give the
@@ -141,41 +145,28 @@ public enum SessionSearchChunker {
     ///   - entries: The entries, in the order of the transcript
     ///     (``SessionMergeEngine/entries``).
     ///   - dates: The date of each entry that the caller knows. The wire
-    ///     gives no date, so the server gives the dates that it recorded. A
-    ///     chunk takes the date of its first entry that has one.
+    ///     gives no date, so the server gives the dates that it recorded.
     /// - Returns: The chunks, in the order of the transcript.
     public static func chunks(
         of entries: [SessionEntry],
         dates: [SessionEntry.ID: Date] = [:]
     ) -> [SessionSearchChunk] {
         var builder = Builder(entries: entries, dates: dates)
-        for entry in entries {
-            builder.add(entry)
+        return zip(entries, SessionEntry.messageNumbers(of: entries)).compactMap { entry, number in
+            number.flatMap { builder.chunk(of: entry, number: $0) }
         }
-        return builder.finish()
     }
 }
 
 // MARK: - The builder
 
 extension SessionSearchChunker {
-    /// The part of one entry in a group, before the text is joined.
+    /// A part of the text of a chunk, before the text is joined.
     fileprivate struct Segment {
         /// The identifier of the entry.
         var id: SessionEntry.ID
         /// The text of the entry.
         var text: String
-    }
-
-    /// The entries of one chunk before the cut at the maximum length.
-    fileprivate struct Group {
-        var turn: Int
-        var kind: SessionSearchChunk.Kind
-        var author: String?
-        var title: String
-        var segments: [Segment]
-        /// The text between two segments.
-        var separator: String
     }
 
     /// Goes through the entries one time and makes the chunks.
@@ -189,8 +180,6 @@ extension SessionSearchChunker {
         let dates: [SessionEntry.ID: Date]
 
         var turn = 0
-        var open: Group?
-        var groups: [Group] = []
         var usedTerminals: Set<TerminalId> = []
 
         init(entries: [SessionEntry], dates: [SessionEntry.ID: Date]) {
@@ -213,76 +202,86 @@ extension SessionSearchChunker {
             self.dates = dates
         }
 
-        mutating func add(_ entry: SessionEntry) {
+        /// Makes the chunk of the next entry.
+        ///
+        /// - Parameters:
+        ///   - entry: The entry.
+        ///   - number: The number of its message.
+        /// - Returns: The chunk, or `nil` when the entry makes none.
+        mutating func chunk(of entry: SessionEntry, number: Int) -> SessionSearchChunk? {
+            var kind: SessionSearchChunk.Kind
+            var author: String?
+            var title = ""
+            let segments: [Segment]
             switch entry.kind {
             case .userMessage(let message):
                 turn += 1
-                let text = Self.text(of: message.content)
+                kind = .user
                 if let sender = SAH.SessionMessage.extract(from: message.meta.value)?.sender {
-                    close(Group(turn: turn, kind: .message, author: Self.author(of: sender, sessionId: nil), title: "", segments: [Segment(id: entry.id, text: text)], separator: ""))
-                } else {
-                    close(Group(turn: turn, kind: .user, author: nil, title: "", segments: [Segment(id: entry.id, text: text)], separator: ""))
+                    kind = .message
+                    author = Self.author(of: sender, sessionId: nil)
                 }
+                segments = [Segment(id: entry.id, text: Self.text(of: message.content))]
             case .agentMessage(let message):
-                join(kind: .agent, segment: Segment(id: entry.id, text: Self.text(of: message.content)))
+                kind = .agent
+                segments = [Segment(id: entry.id, text: Self.text(of: message.content))]
             case .agentThought(let message):
-                join(kind: .thought, segment: Segment(id: entry.id, text: Self.text(of: message.content)))
+                kind = .thought
+                segments = [Segment(id: entry.id, text: Self.text(of: message.content))]
             case .sessionMessage(let message):
                 let sent = message.recipientMessageId.value != nil && message.senderMessageId.value == nil
                 if !sent {
                     turn += 1
                 }
+                kind = .message
                 let sender = SAH.SessionMessage.extract(from: message.meta.value)?.sender
-                let author = sender.map { Self.author(of: $0, sessionId: message.senderSessionId.value) }
+                author = sender.map { Self.author(of: $0, sessionId: message.senderSessionId.value) }
                     ?? message.senderSessionId.value?.rawValue
-                close(Group(turn: turn, kind: .message, author: author, title: "", segments: [Segment(id: entry.id, text: Self.text(of: message.content))], separator: ""))
+                segments = [Segment(id: entry.id, text: Self.text(of: message.content))]
             case .toolCall(let toolCall):
-                close(toolGroup(entry.id, toolCall))
+                kind = .tool
+                title = Self.singleLine(toolCall.title.value ?? "")
+                segments = toolSegments(entry.id, toolCall, title: title)
             case .terminal(let id, let terminal):
-                guard !namedTerminals.contains(id), usedTerminals.insert(id).inserted else {
-                    return
+                guard !namedTerminals.contains(id) else {
+                    return nil
                 }
-                close(Group(turn: turn, kind: .tool, author: nil, title: "", segments: [Segment(id: entry.id, text: Self.text(of: terminal))], separator: ""))
+                kind = .tool
+                segments = [Segment(id: entry.id, text: Self.text(of: terminal))]
             case .plan(let plan):
                 guard case .items(let items) = plan.plan else {
-                    return
+                    return nil
                 }
+                kind = .plan
                 let text = items.entries.map { Self.singleLine($0.content) }.joined(separator: "\n")
-                close(Group(turn: turn, kind: .plan, author: nil, title: "", segments: [Segment(id: entry.id, text: text)], separator: ""))
+                segments = [Segment(id: entry.id, text: text)]
             case .compaction, .unknown:
-                return
+                return nil
             }
-        }
-
-        /// Adds a segment to the open group of the same kind, or opens a new
-        /// group.
-        private mutating func join(kind: SessionSearchChunk.Kind, segment: Segment) {
-            if var group = open, group.kind == kind, group.turn == turn {
-                group.segments.append(segment)
-                open = group
-                return
+            let (text, ranges) = Self.join(segments)
+            guard !text.isEmpty else {
+                return nil
             }
-            flush()
-            open = Group(turn: turn, kind: kind, author: nil, title: "", segments: [segment], separator: "\n\n")
+            return SessionSearchChunk(
+                id: entry.id,
+                number: number,
+                turn: turn,
+                kind: kind,
+                author: author,
+                date: dates[entry.id] ?? ranges.lazy.compactMap { [dates] in dates[$0.id] }.first,
+                title: title,
+                text: text,
+                entries: ranges
+            )
         }
 
-        /// Ends the open group, then adds a group that nothing joins.
-        private mutating func close(_ group: Group) {
-            flush()
-            groups.append(group)
-        }
-
-        private mutating func flush() {
-            if let group = open {
-                groups.append(group)
-                open = nil
-            }
-        }
-
-        /// The group of one tool call: its title, its content in order, and
+        /// The text of one tool call: its title, its content in order, and
         /// the terminals that it names.
-        private mutating func toolGroup(_ id: SessionEntry.ID, _ toolCall: ToolCallUpdate) -> Group {
-            let title = Self.singleLine(toolCall.title.value ?? "")
+        private mutating func toolSegments(
+            _ id: SessionEntry.ID,
+            _ toolCall: ToolCallUpdate,
+            title: String
+        ) -> [Segment] {
             var segments: [Segment] = [Segment(id: id, text: title)]
             for item in toolCall.content.resolved(onto: []) {
                 switch item {
@@ -301,36 +300,7 @@ extension SessionSearchChunker {
                     continue
                 }
             }
-            return Group(turn: turn, kind: .tool, author: nil, title: title, segments: segments, separator: "\n")
-        }
-
-        /// Makes the chunks of the groups.
-        mutating func finish() -> [SessionSearchChunk] {
-            flush()
-            var chunks: [SessionSearchChunk] = []
-            for group in groups {
-                let (text, ranges) = Self.join(group)
-                guard !text.isEmpty else {
-                    continue
-                }
-                let dates = dates
-                let date = ranges.lazy.compactMap { dates[$0.id] }.first
-                for piece in Self.split(Array(text), ranges: ranges) {
-                    chunks.append(
-                        SessionSearchChunk(
-                            turn: group.turn,
-                            ordinal: chunks.count,
-                            kind: group.kind,
-                            author: group.author,
-                            date: date,
-                            title: group.title,
-                            text: piece.text,
-                            entries: piece.ranges
-                        )
-                    )
-                }
-            }
-            return chunks
+            return segments
         }
     }
 }
@@ -413,71 +383,36 @@ extension SessionSearchChunker.Builder {
     }
 }
 
-// MARK: - Join and split
+// MARK: - Join
 
 extension SessionSearchChunker.Builder {
-    /// Joins the segments of a group, and gives the range of each entry.
+    /// The text between two segments.
+    private static let separator = "\n"
+
+    /// Joins the segments of a chunk, and gives the range of each entry.
     /// Empty segments are dropped. Two segments of the same entry next to
     /// each other make one range.
     fileprivate static func join(
-        _ group: SessionSearchChunker.Group
+        _ segments: [SessionSearchChunker.Segment]
     ) -> (text: String, ranges: [SessionSearchChunk.EntryRange]) {
         var text = ""
         var length = 0
         var ranges: [SessionSearchChunk.EntryRange] = []
-        let separatorLength = group.separator.count
-        for segment in group.segments where !segment.text.isEmpty {
+        for segment in segments where !segment.text.isEmpty {
             if !text.isEmpty {
-                text += group.separator
-                length += separatorLength
+                text += separator
+                length += separator.count
             }
             let start = length
             text += segment.text
             length += segment.text.count
-            if let last = ranges.last, last.id == segment.id, last.range.upperBound + separatorLength == start {
+            if let last = ranges.last, last.id == segment.id {
                 ranges[ranges.count - 1].range = last.range.lowerBound..<length
             } else {
                 ranges.append(SessionSearchChunk.EntryRange(id: segment.id, range: start..<length))
             }
         }
         return (text, ranges)
-    }
-
-    /// Splits a text into pieces of at most
-    /// ``SessionSearchChunker/maximumChunkLength`` characters. A cut is at
-    /// the last line end in the limit, else at the last space, else at the
-    /// limit. The line end or the space at a cut is in no piece.
-    fileprivate static func split(
-        _ characters: [Character],
-        ranges: [SessionSearchChunk.EntryRange]
-    ) -> [(text: String, ranges: [SessionSearchChunk.EntryRange])] {
-        let limit = SessionSearchChunker.maximumChunkLength
-        var pieces: [Range<Int>] = []
-        var start = 0
-        while characters.count - start > limit {
-            let window = (start + 1)...(start + limit)
-            if let cut = window.reversed().first(where: { characters[$0].isNewline })
-                ?? window.reversed().first(where: { characters[$0] == " " })
-            {
-                pieces.append(start..<cut)
-                start = cut + 1
-            } else {
-                pieces.append(start..<(start + limit))
-                start += limit
-            }
-        }
-        pieces.append(start..<characters.count)
-        return pieces.map { piece in
-            let pieceRanges = ranges.compactMap { entry -> SessionSearchChunk.EntryRange? in
-                let lower = max(entry.range.lowerBound, piece.lowerBound)
-                let upper = min(entry.range.upperBound, piece.upperBound)
-                guard lower < upper else {
-                    return nil
-                }
-                return SessionSearchChunk.EntryRange(id: entry.id, range: (lower - piece.lowerBound)..<(upper - piece.lowerBound))
-            }
-            return (String(characters[piece]), pieceRanges)
-        }
     }
 }
 

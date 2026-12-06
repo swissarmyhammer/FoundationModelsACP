@@ -72,7 +72,8 @@ import Testing
         #expect(chunks.map(\.text) == ["Find the bug.", "Look at the parser.", "I look.", "Read parser.swift\nfunc parse()", "Read\nFix", "Done."])
         #expect(chunks.map(\.title) == ["", "", "", "Read parser.swift", "", ""])
         #expect(chunks.map(\.author) == [nil, nil, nil, nil, nil, "Build"])
-        #expect(chunks.map(\.ordinal) == Array(0..<6))
+        #expect(chunks.map(\.number) == Array(1...6))
+        #expect(chunks.map(\.id.searchHitID) == ["user:u1", "thought:t1", "agent:a1", "tool:c1", "plan:p1", "message:m1"])
         #expect(chunks[3].entries == [SessionSearchChunk.EntryRange(id: .toolCall(ToolCallId(rawValue: "c1")), range: 0..<30)])
     }
 
@@ -105,34 +106,60 @@ import Testing
         #expect(chunks.isEmpty)
     }
 
-    // MARK: - Joins and cuts
+    // MARK: - One chunk for each message
 
-    @Test func theAgentMessagesAndTheThoughtsOfATurnJoin() throws {
-        let chunks = try Self.chunks(
-            [
-                Self.user("u1", "Go."),
-                Self.agent("a1", "One."),
-                Self.agent("a2", "Two."),
-                Self.thought("t1", "Think one."),
-                Self.thought("t2", "Think two."),
-            ]
-        )
-        #expect(chunks.map(\.kind) == [.user, .agent, .thought])
-        #expect(chunks[1].text == "One.\n\nTwo.")
-        #expect(chunks[1].entries.map(\.range) == [0..<4, 6..<10])
-        #expect(Self.part(of: .agentMessage(MessageId(rawValue: "a2")), in: chunks[1]) == ["Two."])
-        #expect(chunks[2].text == "Think one.\n\nThink two.")
+    @Test func theStreamPartsOfOneResponseAreOneChunk() throws {
+        let chunks = try Self.chunks([Self.agent("a1", "One "), Self.agent("a1", "response."), Self.thought("t1", "A "), Self.thought("t1", "thought.")])
+        #expect(chunks.map(\.text) == ["One response.", "A thought."])
     }
 
-    @Test func aToolCallBetweenTwoAgentMessagesCutsThem() throws {
+    @Test func messagesThatFollowOneAnotherDoNotJoin() throws {
+        let chunks = try Self.chunks(
+            [Self.agent("a1", "One."), Self.agent("a2", "Two."), Self.thought("t1", "Think one."), Self.thought("t2", "Think two.")]
+        )
+        #expect(chunks.map(\.text) == ["One.", "Two.", "Think one.", "Think two."])
+        #expect(chunks.map(\.id.searchHitID) == ["agent:a1", "agent:a2", "thought:t1", "thought:t2"])
+    }
+
+    @Test func twoResponsesWithAToolCallBetweenThemAreTwoChunks() throws {
         let chunks = try Self.chunks([Self.agent("a1", "Before."), Self.tool("c1", "Run"), Self.agent("a2", "After.")])
         #expect(chunks.map(\.kind) == [.agent, .tool, .agent])
         #expect(chunks.map(\.text) == ["Before.", "Run", "After."])
     }
 
-    @Test func aNewTurnCutsTheAgentMessages() throws {
-        let chunks = try Self.chunks([Self.agent("a1", "One."), Self.user("u1", "Next."), Self.agent("a2", "Two.")])
-        #expect(chunks.map(\.text) == ["One.", "Next.", "Two."])
+    @Test func aLongMessageIsOneChunkWithAllOfItsText() throws {
+        let text = String(repeating: "word ", count: 2_000) + "end"  // More than 2,000 characters, the limit of before.
+        let chunks = try Self.chunks([Self.agent("a1", text)])
+        #expect(chunks.map(\.text) == [text])
+        #expect(chunks.first?.entries == [SessionSearchChunk.EntryRange(id: .agentMessage(MessageId(rawValue: "a1")), range: 0..<text.count)])
+    }
+
+    // MARK: - Message numbers
+
+    @Test func anUnknownEntryHasNoNumberAndEachOtherEntryHasOne() throws {
+        let entries = try Self.entries(
+            [
+                Self.user("u1", "Go."),
+                #"{"sessionUpdate":"future_update","value":1}"#,
+                #"{"sessionUpdate":"compaction_update","compactionId":"k1","status":"completed"}"#,
+                Self.agent("a1", "Done."),
+            ]
+        )
+        #expect(SessionEntry.messageNumbers(of: entries) == [1, nil, 2, 3])
+        // The compaction has a number and makes no chunk.
+        #expect(SessionSearchChunker.chunks(of: entries).map(\.number) == [1, 3])
+    }
+
+    @Test func theIdsAndTheNumbersStayWhenTheTranscriptGrows() throws {
+        // The first agent message has no text yet, so it makes no chunk yet.
+        let start = [Self.user("u1", "Go."), Self.agent("a1", ""), Self.tool("c1", "Run")]
+        let before = try Self.chunks(start)
+        let after = try Self.chunks(start + [Self.agent("a1", "Late text."), Self.agent("a2", "More.")])
+        #expect(before.map(\.number) == [1, 3])
+        #expect(after.map(\.number) == [1, 2, 3, 4])
+        for chunk in before {
+            #expect(after.first { $0.id == chunk.id }?.number == chunk.number)
+        }
     }
 
     // MARK: - Turns
@@ -178,65 +205,27 @@ import Testing
         #expect(chunks.map(\.text) == ["Edit\n-old\n+new", "Move\n/b /c"])
     }
 
-    @Test func allOfALargeToolOutputIsInTheChunks() throws {
+    @Test func aLargeToolOutputIsOneChunkWithAllOfItsText() throws {
         let lines = (0..<10_000).map { "line \($0)" }  // More than 64 KiB, the limit of before.
         let chunks = try Self.chunks(
             [Self.tool("c1", "Big", content: #"[{"type":"terminal","terminalId":"t"}]"#)]
                 + Self.terminal("t", command: "cat big", output: lines.joined(separator: "\n"))
         )
-        #expect(chunks.allSatisfy { $0.kind == .tool && $0.title == "Big" })
-        // Each cut is at a line end, so the line end joins the chunks again.
-        #expect(chunks.map(\.text).joined(separator: "\n") == (["Big", "$ cat big"] + lines).joined(separator: "\n"))
-    }
-
-    // MARK: - The cut at 2,000 characters
-
-    @Test func aLongTextIsCutAtTheEndOfALine() throws {
-        let line = String(repeating: "a", count: 59) + "\n"  // 60 characters
-        let text = String(repeating: line, count: 50)  // 3,000 characters
-        let chunks = try Self.chunks([Self.agent("a1", text)])
-        #expect(chunks.count == 2)
-        #expect(chunks.allSatisfy { $0.kind == .agent && $0.text.count <= SessionSearchChunker.maximumChunkLength })
-        // The first cut is at the last line end in the first 2,000
-        // characters: 33 lines of 60, less the line end at the cut.
-        #expect(chunks[0].text.count == 33 * 60 - 1)
-        #expect(chunks[0].text.hasSuffix("a"))
-        #expect(!chunks[1].text.hasPrefix("\n"))
-        #expect(chunks[0].entries == [SessionSearchChunk.EntryRange(id: .agentMessage(MessageId(rawValue: "a1")), range: 0..<1_979)])
-        #expect(chunks[1].entries.first?.range == 0..<chunks[1].text.count)
-        #expect(chunks.map(\.ordinal) == [0, 1])
-    }
-
-    @Test func aLongLineIsCutAtASpaceOrAtTheLimit() throws {
-        let words = String(repeating: "word ", count: 500)  // 2,500 characters
-        let spaced = try Self.chunks([Self.agent("a1", words)])
-        #expect(spaced.count == 2)
-        #expect(spaced[0].text.hasSuffix("word"))
-
-        let solid = try Self.chunks([Self.agent("a1", String(repeating: "z", count: 4_500))])
-        #expect(solid.map { $0.text.count } == [2_000, 2_000, 500])
-    }
-
-    @Test func theRangesOfEachEntryFollowTheCut() throws {
-        let first = String(repeating: "b", count: 1_500)
-        let second = String(repeating: "c", count: 1_500)
-        let chunks = try Self.chunks([Self.agent("a1", first), Self.agent("a2", second)])
-        // "bbb…\n\nccc…": the cut is at the second line end.
-        #expect(chunks.count == 2)
-        #expect(chunks[0].entries.map(\.id) == [.agentMessage(MessageId(rawValue: "a1"))])
-        #expect(chunks[0].text == first + "\n")
-        #expect(chunks[1].text == second)
-        #expect(chunks[1].entries == [SessionSearchChunk.EntryRange(id: .agentMessage(MessageId(rawValue: "a2")), range: 0..<1_500)])
+        #expect(chunks.map(\.text) == [(["Big", "$ cat big"] + lines).joined(separator: "\n")])
     }
 
     // MARK: - Dates and stability
 
-    @Test func aChunkTakesTheDateOfItsFirstEntryWithADate() throws {
-        let entries = try Self.entries([Self.agent("a1", "One."), Self.agent("a2", "Two.")])
-        let date = Date(timeIntervalSince1970: 1_000)
-        let chunks = SessionSearchChunker.chunks(of: entries, dates: [.agentMessage(MessageId(rawValue: "a2")): date])
-        #expect(chunks.first?.date == date)
-        #expect(SessionSearchChunker.chunks(of: entries).first?.date == nil)
+    @Test func aChunkHasTheDateOfItsEntryElseOfItsTerminal() throws {
+        let entries = try Self.entries(
+            [Self.agent("a1", "One."), Self.tool("c1", "Run", content: #"[{"type":"terminal","terminalId":"t"}]"#)]
+                + Self.terminal("t", command: "ls", output: "a")
+        )
+        let terminal = SessionEntry.ID.terminal(TerminalId(rawValue: "t"))
+        let call = SessionEntry.ID.toolCall(ToolCallId(rawValue: "c1"))
+        let (early, late) = (Date(timeIntervalSince1970: 1_000), Date(timeIntervalSince1970: 2_000))
+        #expect(SessionSearchChunker.chunks(of: entries, dates: [terminal: late]).map(\.date) == [nil, late])
+        #expect(SessionSearchChunker.chunks(of: entries, dates: [terminal: late, call: early]).map(\.date) == [nil, early])
     }
 
     @Test func theSameEntriesGiveTheSameChunks() throws {
