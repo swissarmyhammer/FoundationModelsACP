@@ -1,6 +1,6 @@
 ---
-position_column: todo
-position_ordinal: '80'
+position_column: done
+position_ordinal: d080
 title: SAH.RuleDenial carries the id of its rule check (checkId)
 ---
 ## Why

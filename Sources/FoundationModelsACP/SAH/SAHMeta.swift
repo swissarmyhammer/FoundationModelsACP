@@ -216,6 +216,12 @@ extension SAH {
         /// `nil`. It is never the text of the error.
         public var errorType: String?
 
+        /// The id of the rule check that gave the denial: the
+        /// `RuleCheckRecord.id` of FoundationModelsRules. A client reads the
+        /// record with it. It is `nil` when no record exists, and the member
+        /// is then absent on the wire.
+        public var checkId: String?
+
         /// The text for the model and the user. It is the same text as the
         /// content of the tool call update.
         public var message: String
@@ -227,18 +233,21 @@ extension SAH {
         ///   - basis: How the check got to the denial.
         ///   - layer: The layer that is not complete, or `nil`.
         ///   - errorType: The type of the error, or `nil`.
+        ///   - checkId: The id of the rule check record, or `nil`.
         ///   - message: The text for the model and the user.
         public init(
             rules: [Entry],
             basis: Basis,
             layer: Layer? = nil,
             errorType: String? = nil,
+            checkId: String? = nil,
             message: String
         ) {
             self.rules = rules
             self.basis = basis
             self.layer = layer
             self.errorType = errorType
+            self.checkId = checkId
             self.message = message
         }
 

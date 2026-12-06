@@ -223,6 +223,21 @@ struct SAHWireTests {
         #expect(future.basis == SAH.RuleDenial.Basis(rawValue: "laterBasis"))
     }
 
+    @Test("a rule denial carries the id of its rule check, and the member is absent with no id")
+    func ruleDenialCheckId() throws {
+        let checked = try WireRoundTrip.expectLossless(
+            SAH.RuleDenial.self,
+            #"{"rules": [], "basis": "judged", "checkId": "check-1", "message": "m"}"#
+        )
+        #expect(checked == SAH.RuleDenial(rules: [], basis: .judged, checkId: "check-1", message: "m"))
+
+        // A payload of before the member.
+        let old = try WireRoundTrip.expectLossless(SAH.RuleDenial.self, #"{"rules": [], "basis": "judged", "message": "m"}"#)
+        #expect(old.checkId == nil)
+        let encoded = try WireRoundTrip.encode(SAH.RuleDenial(rules: [], basis: .judged, message: "m"))
+        #expect(encoded["checkId"] == nil)
+    }
+
     @Test("the rule denial goes under the flat _meta key sah/ruleDenial")
     func ruleDenialPlacement() throws {
         let denial = SAH.RuleDenial(
