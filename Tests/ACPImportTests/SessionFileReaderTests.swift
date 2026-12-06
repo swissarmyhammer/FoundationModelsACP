@@ -90,12 +90,24 @@ import Testing
     }
 
     @Test(arguments: SessionFormat.allCases)
-    func aPromptIsCutAt200Characters(_ format: SessionFormat) async throws {
+    func aPromptIsCutAt200CharactersWithAMark(_ format: SessionFormat) async throws {
         try await GeneratedFiles.withFolder { folder in
             let text = String(repeating: "a", count: Self.longPromptLength)
             let lines = format.headLines(automated: false) + [format.prompt(text, automated: false)]
             let metadata = try format.metadata(from: try GeneratedFiles.source(lines, in: folder))
-            #expect(metadata.firstPrompt == String(repeating: "a", count: Self.promptLength))
+            let cut = String(repeating: "a", count: Self.promptLength) + "…"
+            #expect(metadata.firstPrompt == cut)
+            #expect(metadata.lastPrompt == cut)
+        }
+    }
+
+    @Test(arguments: SessionFormat.allCases)
+    func aPromptOf200CharactersHasNoMark(_ format: SessionFormat) async throws {
+        try await GeneratedFiles.withFolder { folder in
+            let text = String(repeating: "a", count: Self.promptLength)
+            let lines = format.headLines(automated: false) + [format.prompt(text, automated: false)]
+            let metadata = try format.metadata(from: try GeneratedFiles.source(lines, in: folder))
+            #expect(metadata.firstPrompt == text)
         }
     }
 

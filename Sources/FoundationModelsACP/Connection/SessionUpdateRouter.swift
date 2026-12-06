@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Fans `session/update` notifications out to per-session update streams.
 ///
@@ -21,14 +22,20 @@ import Foundation
 /// by the prompt call returning, and the session's stream stays open and
 /// keeps accepting trailing updates.
 ///
-/// Buffer policy. The router keeps the updates of a session that has no
-/// subscriber, in order, up to the `SessionUpdateBufferLimits`. An agent can
-/// send updates for a new session before the `session/new` response gives the
-/// client the session ID, so the client cannot subscribe in time. The first
-/// subscriber gets the kept updates first, then the live updates. When the
-/// router discards kept updates because of a limit, it marks the session and
-/// logs a warning; the first subscriber reads the mark as
-/// `SessionUpdateSubscription.hasMissedUpdates`.
+/// Buffer policy. The router keeps an event only while no subscriber got it:
+/// neither a subscriber of its session nor a subscriber of all sessions. An
+/// agent can send updates for a new session before the `session/new` response
+/// gives the client the session ID, so the client cannot subscribe in time.
+/// The first subscriber gets the kept updates first, then the live updates.
+/// A client reads one of the two kinds of stream, and the other kind must not
+/// hold each event until the connection closes. Thus, when a subscriber of one
+/// kind gets an event, the other kind gets only a mark for the session, and
+/// its first subscriber reads the mark (`hasMissedUpdates` or
+/// `sessionsWithMissedEvents`).
+///
+/// The `SessionUpdateBufferLimits` give no limit by default. When a limit of
+/// the host makes the router discard kept updates, it marks the session and
+/// logs a warning.
 ///
 /// The subscribers of each session and the kept updates are in one
 /// `EventBroadcaster`, keyed by session, so one lock guards both.
@@ -43,8 +50,10 @@ final class SessionUpdateRouter: Sendable {
     /// broadcasters, in the same call.
     private let allSessions: EventBroadcaster<Int, SequencedSessionEvent, PendingSequencedEvents>
 
-    /// The limits on the updates kept for sessions with no subscriber.
-    private let limits: SessionUpdateBufferLimits
+    /// Held around each step that touches both broadcasters, so that a
+    /// subscription never comes between the two parts of a delivery. An
+    /// `onTermination` callback never takes this lock.
+    private let bothStreams = Mutex(())
 
     /// The sink for the warning that the router logs when it discards kept
     /// updates.
@@ -58,7 +67,6 @@ final class SessionUpdateRouter: Sendable {
     ///   - logger: The sink for the warning that the router logs when it
     ///     discards kept updates.
     init(limits: SessionUpdateBufferLimits = .default, logger: ACPLogger = .disabled) {
-        self.limits = limits
         self.logger = logger
         broadcaster = EventBroadcaster(context: PendingSessionUpdates(limits: limits))
         allSessions = EventBroadcaster(context: PendingSequencedEvents(limits: limits))
@@ -69,15 +77,24 @@ final class SessionUpdateRouter: Sendable {
 
     /// Attaches a new subscriber to the events of all sessions.
     ///
-    /// The first subscriber also gets the kept events and the overflow marks,
-    /// and then the router clears both. A subscription made after the
+    /// The first subscriber also gets the kept events and the missed marks,
+    /// and then the router clears both. The streams of single sessions no
+    /// longer keep the events that this subscriber got. A subscription made after the
     /// connection has closed yields an immediately-finished stream.
     ///
     /// - Returns: The subscription.
     func subscribeToAllSessions() -> SessionEventSubscription {
-        let subscription = allSessions.subscribe(to: Self.allSessionsTopic) { pending in
-            let kept = pending.take()
-            return (kept.events, kept.missedSessions)
+        let subscription = bothStreams.withLock { _ in
+            let subscription = allSessions.subscribe(to: Self.allSessionsTopic) { pending in
+                let kept = pending.take()
+                return (kept.events, kept.missedSessions)
+            }
+            // A session with a missed mark can have kept events that this
+            // subscriber did not get, so its own stream keeps them.
+            if let missed = subscription.attachment {
+                broadcaster.withState { $0.context.markMissed(except: missed) }
+            }
+            return subscription
         }
         return SessionEventSubscription(
             events: subscription.events,
@@ -89,17 +106,26 @@ final class SessionUpdateRouter: Sendable {
     ///
     /// Each call registers a fresh subscriber, so several consumers of the
     /// same session each receive every live update. The first subscriber also
-    /// gets the kept updates and the overflow mark of the session, and then
-    /// the router clears both. A subscription made after the connection has
+    /// gets the kept updates and the missed mark of the session, and then the
+    /// router clears both. The stream of all sessions no longer keeps the
+    /// events that this subscriber got. A subscription made after the connection has
     /// closed yields an immediately-finished stream.
     ///
     /// - Parameter sessionId: The session whose updates to observe.
     /// - Returns: The subscription. Its stream finishes when the connection
     ///   closes.
     func subscribe(to sessionId: SessionId) -> SessionUpdateSubscription {
-        let subscription = broadcaster.subscribe(to: sessionId) { pending in
-            let kept = pending.take(for: sessionId)
-            return (kept.events, kept.hasMissedUpdates)
+        let subscription = bothStreams.withLock { _ in
+            let subscription = broadcaster.subscribe(to: sessionId) { pending in
+                let kept = pending.take(for: sessionId)
+                return (kept.events, kept.hasMissedUpdates)
+            }
+            // With a missed mark, the stream of all sessions can have events
+            // that this subscriber did not get, so it keeps them.
+            if subscription.attachment == false {
+                allSessions.withState { $0.context.markKeptEventsMissed(of: sessionId) }
+            }
+            return subscription
         }
         return SessionUpdateSubscription(
             updates: subscription.events,
@@ -115,9 +141,9 @@ final class SessionUpdateRouter: Sendable {
 
     /// Delivers one notification to every subscriber of its session.
     ///
-    /// A notification for a session with no active subscriber is kept for the
-    /// first subscriber, up to the buffer limits. When a limit makes the
-    /// router discard kept updates, the router logs a warning.
+    /// A notification that no subscriber gets is kept for the first
+    /// subscriber. When a limit of the host makes the router discard kept
+    /// updates, the router logs a warning.
     ///
     /// - Parameter notification: The session update to route.
     func deliver(_ notification: UpdateSessionNotification) {
@@ -127,9 +153,9 @@ final class SessionUpdateRouter: Sendable {
     /// Delivers the marker of one finished session request to every
     /// subscriber of its session.
     ///
-    /// A marker for a session with no active subscriber is kept for the first
-    /// subscriber, in order with the kept updates, and counts as one update
-    /// toward the buffer limits.
+    /// A marker that no subscriber gets is kept for the first subscriber, in
+    /// order with the kept updates, and counts as one update toward the buffer
+    /// limits.
     ///
     /// - Parameter finished: The finished request.
     func deliver(_ finished: FinishedSessionRequest) {
@@ -139,102 +165,108 @@ final class SessionUpdateRouter: Sendable {
         )
     }
 
-    /// Delivers one event to every subscriber of a session, or keeps it for
-    /// the first subscriber.
+    /// Delivers one event to the subscribers of all sessions and to the
+    /// subscribers of its session, or keeps it when there are none.
+    ///
+    /// The stream of all sessions gives the event the wire sequence number of
+    /// the frame that the read loop dispatches, or, when no frame caused it,
+    /// the next number above every number given so far.
     ///
     /// - Parameters:
     ///   - event: The event to deliver.
     ///   - sessionId: The session of the event.
     private func deliver(_ event: SessionStreamEvent, for sessionId: SessionId) {
-        deliverToAllSessions(event, for: sessionId)
-        let overflow = broadcaster.withState { state -> PendingSessionUpdates.Overflow? in
-            guard !state.isFinished else { return nil }
-            guard !state.publish(event, to: sessionId) else { return nil }
-            return state.context.keep(event, for: sessionId)
+        let wireSequence = Connection.currentWireSequence
+        let overflow = bothStreams.withLock { _ -> PendingSessionUpdates.Overflow? in
+            // `nil` when the connection closed.
+            let offered = allSessions.withState { state -> (event: SequencedSessionEvent, isDelivered: Bool)? in
+                guard !state.isFinished else { return nil }
+                let sequenced = SequencedSessionEvent(
+                    sessionId: sessionId, event: event, sequence: state.context.sequence(for: wireSequence))
+                return (sequenced, state.publish(sequenced, to: Self.allSessionsTopic))
+            }
+            guard let offered else { return nil }
+            let (isDeliveredToSession, overflow) = broadcaster.withState { state -> (Bool, PendingSessionUpdates.Overflow?) in
+                guard !state.publish(event, to: sessionId) else { return (true, nil) }
+                guard !offered.isDelivered else {
+                    state.context.markMissed(sessionId)
+                    return (false, nil)
+                }
+                return (false, state.context.keep(event, for: sessionId))
+            }
+            guard !offered.isDelivered else { return overflow }
+            allSessions.withState { state in
+                if isDeliveredToSession {
+                    state.context.markMissed(sessionId)
+                } else {
+                    state.context.keep(offered.event)
+                }
+            }
+            return overflow
         }
         if let overflow {
-            logger.log(overflow.warning(limits: limits))
+            logger.log(overflow.warning)
         }
     }
 
-    /// Delivers one event to the stream of all sessions, or keeps it for the
-    /// first subscriber.
-    ///
-    /// The event gets the wire sequence number of the frame that the read
-    /// loop dispatches, or, when no frame caused it, the next number above
-    /// every number given so far.
-    ///
-    /// - Parameters:
-    ///   - event: The event to deliver.
-    ///   - sessionId: The session of the event.
-    private func deliverToAllSessions(_ event: SessionStreamEvent, for sessionId: SessionId) {
-        let wireSequence = Connection.currentWireSequence
-        allSessions.withState { state in
-            guard !state.isFinished else { return }
-            let sequenced = SequencedSessionEvent(
-                sessionId: sessionId, event: event, sequence: state.context.sequence(for: wireSequence))
-            guard !state.publish(sequenced, to: Self.allSessionsTopic) else { return }
-            state.context.keep(sequenced)
-        }
-    }
-
-    /// Discards the kept updates and the overflow mark of one session.
+    /// Discards the kept updates and the missed mark of one session.
     ///
     /// The connection calls this when the client closes the session, because
     /// no subscriber will need them.
     ///
     /// - Parameter sessionId: The session whose kept updates to discard.
     func discardPendingUpdates(for sessionId: SessionId) {
-        broadcaster.withState { state in
-            state.context.discard(for: sessionId)
-        }
-        allSessions.withState { state in
-            state.context.discard(for: sessionId)
+        bothStreams.withLock { _ in
+            broadcaster.withState { state in
+                state.context.discard(for: sessionId)
+            }
+            allSessions.withState { state in
+                state.context.discard(for: sessionId)
+            }
         }
     }
 
     /// Finishes every subscribed stream, discards every kept update and
-    /// overflow mark, and refuses future subscriptions.
+    /// missed mark, and refuses future subscriptions.
     ///
     /// Called once when the connection closes (EOF, stream failure, or an
     /// explicit close), which is the signal that no further updates can arrive.
     func finishAll() {
-        broadcaster.finishAll { state in
-            state.context.removeAll()
-        }
-        allSessions.finishAll { state in
-            state.context.removeAll()
+        bothStreams.withLock { _ in
+            broadcaster.finishAll { state in
+                state.context.removeAll()
+            }
+            allSessions.finishAll { state in
+                state.context.removeAll()
+            }
         }
     }
 }
 
-/// The updates kept for sessions that have no subscriber, and the overflow
-/// marks of sessions whose kept updates were discarded.
+/// The updates that no subscriber got, and the missed marks of the sessions
+/// with updates that the next first subscriber does not get.
 ///
-/// An overflow mark is only a session ID, and it stays until a subscriber
+/// A missed mark is only a session ID, and it stays until a subscriber
 /// takes it, the client closes the session, or the connection closes.
 struct PendingSessionUpdates {
     /// The reason that kept updates were discarded.
     enum Overflow {
-        /// The session had more updates than the per-session limit.
-        case sessionFull(SessionId)
+        /// The session had more updates than this per-session limit.
+        case sessionFull(SessionId, limit: Int)
 
-        /// More sessions than the session limit had kept updates, and this
-        /// session was the oldest.
-        case oldestSessionEvicted(SessionId)
+        /// More sessions than this limit had kept updates, and this session
+        /// was the oldest.
+        case oldestSessionEvicted(SessionId, limit: Int)
 
         /// The warning to log for this overflow.
-        ///
-        /// - Parameter limits: The limits that caused the overflow.
-        /// - Returns: The warning text.
-        func warning(limits: SessionUpdateBufferLimits) -> String {
+        var warning: String {
             switch self {
-            case .sessionFull(let sessionId):
+            case .sessionFull(let sessionId, let limit):
                 return "Discarded the kept session/update notifications of session \(sessionId.rawValue): "
-                    + "it has more than \(limits.maximumUpdatesPerSession) updates and no subscriber."
-            case .oldestSessionEvicted(let sessionId):
+                    + "it has more than \(limit) updates and no subscriber."
+            case .oldestSessionEvicted(let sessionId, let limit):
                 return "Discarded the kept session/update notifications of session \(sessionId.rawValue): "
-                    + "more than \(limits.maximumSessions) sessions have kept updates, "
+                    + "more than \(limit) sessions have kept updates, "
                     + "and this session is the oldest."
             }
         }
@@ -252,7 +284,7 @@ struct PendingSessionUpdates {
     private var bufferOrder: [SessionId] = []
 
     /// The sessions whose kept updates were discarded.
-    private var overflowed: Set<SessionId> = []
+    private var missedSessions: Set<SessionId> = []
 
     /// Creates an empty store.
     ///
@@ -275,9 +307,9 @@ struct PendingSessionUpdates {
     ///   nothing was discarded.
     mutating func keep(_ event: SessionStreamEvent, for sessionId: SessionId) -> Overflow? {
         if let count = buffers[sessionId]?.count {
-            guard count < limits.maximumUpdatesPerSession else {
-                markOverflowed(sessionId)
-                return .sessionFull(sessionId)
+            if let limit = limits.maximumUpdatesPerSession, count >= limit {
+                markMissed(sessionId)
+                return .sessionFull(sessionId, limit: limit)
             }
             buffers[sessionId, default: []].append(event)
             return nil
@@ -288,7 +320,7 @@ struct PendingSessionUpdates {
         return eviction
     }
 
-    /// Removes and returns the kept events and the overflow mark of a
+    /// Removes and returns the kept events and the missed mark of a
     /// session.
     ///
     /// - Parameter sessionId: The session to take.
@@ -296,41 +328,51 @@ struct PendingSessionUpdates {
     ///   marked.
     mutating func take(for sessionId: SessionId) -> (events: [SessionStreamEvent], hasMissedUpdates: Bool) {
         let events = removeBuffer(of: sessionId)
-        let hasMissedUpdates = overflowed.remove(sessionId) != nil
+        let hasMissedUpdates = missedSessions.remove(sessionId) != nil
         return (events, hasMissedUpdates)
     }
 
-    /// Discards the kept updates and the overflow mark of a session.
+    /// Discards the kept updates and the missed mark of a session.
     ///
     /// - Parameter sessionId: The session to discard.
     mutating func discard(for sessionId: SessionId) {
         _ = take(for: sessionId)
     }
 
-    /// Discards every kept update and every overflow mark.
+    /// Discards every kept update and every missed mark.
     mutating func removeAll() {
         buffers.removeAll()
         bufferOrder.removeAll()
-        overflowed.removeAll()
+        missedSessions.removeAll()
     }
 
     /// Discards the oldest buffer when the session limit is reached.
     ///
     /// - Returns: The eviction, or `nil` when the limit is not reached.
     private mutating func evictOldestBufferWhenFull() -> Overflow? {
-        guard bufferOrder.count >= limits.maximumSessions, let oldest = bufferOrder.first else {
+        guard let limit = limits.maximumSessions, bufferOrder.count >= limit, let oldest = bufferOrder.first else {
             return nil
         }
-        markOverflowed(oldest)
-        return .oldestSessionEvicted(oldest)
+        markMissed(oldest)
+        return .oldestSessionEvicted(oldest, limit: limit)
     }
 
     /// Discards the buffer of a session and marks the session.
     ///
     /// - Parameter sessionId: The session to mark.
-    private mutating func markOverflowed(_ sessionId: SessionId) {
+    mutating func markMissed(_ sessionId: SessionId) {
         _ = removeBuffer(of: sessionId)
-        overflowed.insert(sessionId)
+        missedSessions.insert(sessionId)
+    }
+
+    /// Discards the buffer of each session and marks the session, because a
+    /// subscriber of all sessions got its events.
+    ///
+    /// - Parameter sessions: The sessions whose buffers stay.
+    mutating func markMissed(except sessions: Set<SessionId>) {
+        for sessionId in bufferOrder where !sessions.contains(sessionId) {
+            markMissed(sessionId)
+        }
     }
 
     /// Removes the buffer of a session.
@@ -380,17 +422,36 @@ struct PendingSequencedEvents {
         return sequence
     }
 
+    /// Marks a session, because a subscriber of the session got its event.
+    ///
+    /// - Parameter sessionId: The session to mark.
+    mutating func markMissed(_ sessionId: SessionId) {
+        missedSessions.insert(sessionId)
+    }
+
+    /// Discards the kept events of a session and marks the session, because a
+    /// subscriber of the session got them. A session with no kept event gets
+    /// no mark.
+    ///
+    /// - Parameter sessionId: The session of the events.
+    mutating func markKeptEventsMissed(of sessionId: SessionId) {
+        let count = kept.count
+        kept.removeAll { $0.sessionId == sessionId }
+        if kept.count < count {
+            missedSessions.insert(sessionId)
+        }
+    }
+
     /// Keeps one event, and applies the limit.
     ///
-    /// The store keeps up to ``SessionUpdateBufferLimits/maximumUpdatesPerSession``
-    /// events in total, because a client that uses only the streams of single
-    /// sessions never reads this stream. When the store is full, it discards
+    /// When the host gave a ``SessionUpdateBufferLimits/maximumUpdatesPerSession``,
+    /// it is the limit of all events in this store. When the store is full, it discards
     /// every kept event and the new event, and marks the sessions of all of
     /// them. It does not log: the mark is the signal.
     ///
     /// - Parameter event: The event to keep.
     mutating func keep(_ event: SequencedSessionEvent) {
-        guard kept.count < limits.maximumUpdatesPerSession else {
+        if let limit = limits.maximumUpdatesPerSession, kept.count >= limit {
             missedSessions.formUnion(kept.map(\.sessionId))
             missedSessions.insert(event.sessionId)
             kept.removeAll()
@@ -399,7 +460,7 @@ struct PendingSequencedEvents {
         kept.append(event)
     }
 
-    /// Removes and returns the kept events and the overflow marks.
+    /// Removes and returns the kept events and the missed marks.
     ///
     /// - Returns: The kept events, in order, and the marked sessions.
     mutating func take() -> (events: [SequencedSessionEvent], missedSessions: Set<SessionId>) {
@@ -410,7 +471,7 @@ struct PendingSequencedEvents {
         return (kept, missedSessions)
     }
 
-    /// Discards the kept events and the overflow mark of a session.
+    /// Discards the kept events and the missed mark of a session.
     ///
     /// - Parameter sessionId: The session to discard.
     mutating func discard(for sessionId: SessionId) {
@@ -418,7 +479,7 @@ struct PendingSequencedEvents {
         missedSessions.remove(sessionId)
     }
 
-    /// Discards every kept event and every overflow mark.
+    /// Discards every kept event and every missed mark.
     mutating func removeAll() {
         kept.removeAll()
         missedSessions.removeAll()

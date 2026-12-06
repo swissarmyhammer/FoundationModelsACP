@@ -63,6 +63,9 @@ public final class HTTPServerTransport: Sendable {
     /// The diagnostic sink.
     private let logger: ACPLogger
 
+    /// The largest body that a request can have, or `nil` for no limit.
+    private let maximumBodyBytes: Int?
+
     /// The task of each open socket, so that ``stop()`` can end it.
     private let sockets = Mutex(OpenSockets())
 
@@ -73,11 +76,22 @@ public final class HTTPServerTransport: Sendable {
     ///     ``start()`` returns.
     ///   - parameters: The protocol stack. The default is plain TCP; give
     ///     TLS options here to serve HTTPS.
+    ///   - maximumBodyBytes: The largest body that a request can have; a
+    ///     larger request gets `413`. `nil`, the default, is no limit,
+    ///     because ACP gives none. The server holds a body in memory until it
+    ///     is complete, so a host that serves clients it does not trust gives
+    ///     the limit that its memory allows.
     ///   - logger: Diagnostic sink; it never gets a bearer token.
     /// - Throws: An `NWError` when the parameters cannot listen on `port`.
-    public init(port: NWEndpoint.Port = .any, parameters: NWParameters = .tcp, logger: ACPLogger = .disabled) throws {
+    public init(
+        port: NWEndpoint.Port = .any,
+        parameters: NWParameters = .tcp,
+        maximumBodyBytes: Int? = nil,
+        logger: ACPLogger = .disabled
+    ) throws {
         listener = try NWListener(using: parameters, on: port)
         router = HTTPConnectionRouter(logger: logger)
+        self.maximumBodyBytes = maximumBodyBytes
         self.logger = logger
     }
 
@@ -131,7 +145,8 @@ public final class HTTPServerTransport: Sendable {
     ///
     /// - Parameter socket: The new socket.
     private func accept(_ socket: NWConnection) {
-        let session = HTTPSocketSession(socket: socket, router: router, queue: queue, logger: logger)
+        let session = HTTPSocketSession(
+            socket: socket, router: router, queue: queue, maximumBodyBytes: maximumBodyBytes, logger: logger)
         sockets.withLock { sockets in
             guard !sockets.isStopped else {
                 socket.cancel()
@@ -203,6 +218,9 @@ private final class HTTPSocketSession: Sendable {
     /// The queue of the Network callbacks.
     private let queue: DispatchQueue
 
+    /// The largest body that a request can have, or `nil` for no limit.
+    private let maximumBodyBytes: Int?
+
     /// The diagnostic sink.
     private let logger: ACPLogger
 
@@ -212,11 +230,19 @@ private final class HTTPSocketSession: Sendable {
     ///   - socket: The socket.
     ///   - router: The connection table.
     ///   - queue: The queue of the Network callbacks.
+    ///   - maximumBodyBytes: The largest body, or `nil` for no limit.
     ///   - logger: The diagnostic sink.
-    init(socket: NWConnection, router: HTTPConnectionRouter, queue: DispatchQueue, logger: ACPLogger) {
+    init(
+        socket: NWConnection,
+        router: HTTPConnectionRouter,
+        queue: DispatchQueue,
+        maximumBodyBytes: Int?,
+        logger: ACPLogger
+    ) {
         self.socket = socket
         self.router = router
         self.queue = queue
+        self.maximumBodyBytes = maximumBodyBytes
         self.logger = logger
     }
 
@@ -240,7 +266,7 @@ private final class HTTPSocketSession: Sendable {
     ///
     /// - Throws: A Network error when a read or a write fails.
     private func serveRequests() async throws {
-        var parser = HTTPRequestParser()
+        var parser = HTTPRequestParser(maximumBodyBytes: maximumBodyBytes)
         while let chunk = try await read() {
             let requests: [HTTPRequest]
             do {

@@ -134,15 +134,17 @@ public final class ClientSideConnection: Sendable {
     /// prompt acknowledgement or after a `session/cancel` is still delivered,
     /// and the stream finishes only when the connection dies.
     ///
-    /// The connection keeps the updates of a session that has no subscriber,
-    /// up to the `bufferLimits` given to the initializer. The first
+    /// The connection keeps the updates that no subscriber got, with no limit
+    /// unless the `bufferLimits` given to the initializer set one. The first
     /// subscription to the session gets these kept updates first, in order,
     /// and then the live updates. A subsequent subscription gets only the live
     /// updates. Thus an update that the agent sends before the `session/new`
     /// response is not lost: subscribe when the response gives the session ID.
     ///
-    /// When a limit makes the connection discard kept updates, the connection
-    /// logs a warning and marks the session. The first subscription reads the
+    /// When a subscriber of ``subscribeToAllSessions()`` got updates of the
+    /// session first, the connection does not keep them and marks the session.
+    /// When a limit makes the connection discard kept updates, it also logs a
+    /// warning. The first subscription reads the
     /// mark in ``SessionUpdateSubscription/hasMissedUpdates``. The connection
     /// discards the kept updates and the mark of a session when
     /// ``closeSession(_:)`` closes it, and discards all of them when the
@@ -193,11 +195,12 @@ public final class ClientSideConnection: Sendable {
     ///
     /// The stream keeps events from the start of the connection until the
     /// first subscription, so the client loses nothing between the connect
-    /// and its first read. Call this method as soon as the connection exists.
-    /// See ``SessionEventSubscription`` for the limits.
+    /// and its first read. An event that a subscriber of ``subscribe(to:)``
+    /// got first is not kept. Call this method as soon as the connection
+    /// exists. See ``SessionEventSubscription``.
     ///
     /// - Returns: The subscription: the stream of all events, and the sessions
-    ///   that discarded events before it was attached.
+    ///   that had events before it that it does not get.
     public func subscribeToAllSessions() -> SessionEventSubscription {
         router.subscribeToAllSessions()
     }

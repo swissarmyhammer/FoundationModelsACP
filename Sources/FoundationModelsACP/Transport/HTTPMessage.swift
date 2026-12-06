@@ -30,7 +30,7 @@ enum HTTPStatus: Int, Sendable {
     /// The agent-to-client stream of the connection is already open.
     case conflict = 409
 
-    /// The body is larger than the transport accepts.
+    /// The body is larger than the limit that the host set.
     case contentTooLarge = 413
 
     /// The header section is larger than the transport accepts.
@@ -86,7 +86,7 @@ enum HTTPParseError: Error, Equatable {
     /// ``HTTPRequestParser/maximumHeaderBytes``.
     case headerTooLarge
 
-    /// The body is larger than ``HTTPRequestParser/maximumBodyBytes``.
+    /// The body is larger than the `maximumBodyBytes` of the parser.
     case bodyTooLarge
 
     /// The request has a `Transfer-Encoding`; the transport reads only a
@@ -165,14 +165,23 @@ struct HTTPRequestParser {
     /// The largest header section that the parser accepts: 64 KiB.
     static let maximumHeaderBytes = 65_536
 
-    /// The largest body that the parser accepts: 16 MiB.
-    static let maximumBodyBytes = 16_777_216
+    /// The largest body that the parser accepts, or `nil` for no limit. ACP
+    /// gives no limit, so only the host can give one.
+    private let maximumBodyBytes: Int?
 
     /// The bytes that end the header section.
     private static let headerEnd = Data((lineEnd + lineEnd).utf8)
 
     /// Bytes of requests that are not complete yet.
     private var buffer = Data()
+
+    /// Creates a parser with no bytes.
+    ///
+    /// - Parameter maximumBodyBytes: The largest body to accept, or `nil` for
+    ///   no limit.
+    init(maximumBodyBytes: Int? = nil) {
+        self.maximumBodyBytes = maximumBodyBytes
+    }
 
     /// Appends a chunk and returns the requests that it completed.
     ///
@@ -203,6 +212,9 @@ struct HTTPRequestParser {
             throw .headerTooLarge
         }
         let head = try HTTPRequestHead(parsing: buffer[buffer.startIndex..<headerEnd.lowerBound])
+        if let maximumBodyBytes, head.contentLength > maximumBodyBytes {
+            throw .bodyTooLarge
+        }
         guard buffer.distance(from: headerEnd.upperBound, to: buffer.endIndex) >= head.contentLength else {
             return nil
         }
@@ -276,12 +288,11 @@ private struct HTTPRequestHead {
     /// - Parameter headers: The fields of the request.
     /// - Returns: The `Content-Length`, or 0 when the request has none.
     /// - Throws: `HTTPParseError` when the request has a transfer coding, or
-    ///   a length that is not a count of bytes the transport accepts.
+    ///   a length that is not a count of bytes.
     private static func contentLength(of headers: [String: String]) throws(HTTPParseError) -> Int {
         guard headers[HTTPHeaderName.transferEncoding] == nil else { throw .unsupportedTransferEncoding }
         guard let raw = headers[HTTPHeaderName.contentLength] else { return 0 }
         guard let length = Int(raw), length >= 0 else { throw .malformed }
-        guard length <= HTTPRequestParser.maximumBodyBytes else { throw .bodyTooLarge }
         return length
     }
 }

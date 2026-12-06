@@ -34,6 +34,17 @@ public struct AccumulatedTerminal: Hashable, Sendable {
     /// arrive.
     public var output = Data()
 
+    /// The number of output updates (chunks and snapshots) since the last
+    /// good snapshot whose data was not valid base64. Their bytes are not in
+    /// ``output``.
+    ///
+    /// When the number is not 0, ``output`` is not complete. A snapshot that
+    /// decodes, or a cleared output, sets it to 0, because the output is then
+    /// what the agent says. The wire has no field for this number, so
+    /// ``SessionMergeEngine/transcriptUpdates`` does not give it to another
+    /// engine.
+    public internal(set) var undecodableOutputCount = 0
+
     /// Creates a terminal with every field unknown — the state a
     /// never-before-seen `terminalId` starts in.
     public init() {}
@@ -60,23 +71,30 @@ extension AccumulatedTerminal {
             break
         case .cleared:
             output = Data()
+            undecodableOutputCount = 0
         case .value(let snapshot):
-            // A snapshot that does not decode as base64 is dropped. It does
-            // not replace good bytes with bad ones. The generated types
-            // use the same forgiving decode for bad peer data.
-            if let bytes = Data(base64Encoded: snapshot.data) {
-                output = bytes
+            // A snapshot that does not decode as base64 does not replace
+            // good bytes with bad ones. The count tells the client that the
+            // output is not complete.
+            guard let bytes = Data(base64Encoded: snapshot.data) else {
+                undecodableOutputCount += 1
+                return
             }
+            output = bytes
+            undecodableOutputCount = 0
         }
     }
 
     /// Appends the decoded bytes of one output chunk. A chunk that does not
-    /// decode as base64 is dropped, so it does not put bad bytes into the
-    /// output.
+    /// decode as base64 puts no bytes into the output, and adds 1 to
+    /// ``undecodableOutputCount``.
     ///
     /// - Parameter base64: The base64 text of the chunk.
     internal mutating func appendOutput(base64: String) {
-        guard let bytes = Data(base64Encoded: base64) else { return }
+        guard let bytes = Data(base64Encoded: base64) else {
+            undecodableOutputCount += 1
+            return
+        }
         output.append(bytes)
     }
 

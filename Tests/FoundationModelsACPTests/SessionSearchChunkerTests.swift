@@ -178,18 +178,15 @@ import Testing
         #expect(chunks.map(\.text) == ["Edit\n-old\n+new", "Move\n/b /c"])
     }
 
-    @Test func aLargeToolOutputIsCutAt64KB() throws {
-        let line = String(repeating: "x", count: 99) + "\n"
-        let output = String(repeating: line, count: 1_000)  // 100,000 bytes
+    @Test func allOfALargeToolOutputIsInTheChunks() throws {
+        let lines = (0..<10_000).map { "line \($0)" }  // More than 64 KiB, the limit of before.
         let chunks = try Self.chunks(
             [Self.tool("c1", "Big", content: #"[{"type":"terminal","terminalId":"t"}]"#)]
-                + Self.terminal("t", command: "cat big", output: output)
+                + Self.terminal("t", command: "cat big", output: lines.joined(separator: "\n"))
         )
-        let total = chunks.map { $0.text.utf8.count }.reduce(0, +)
         #expect(chunks.allSatisfy { $0.kind == .tool && $0.title == "Big" })
-        #expect(total <= SessionSearchChunker.maximumToolTextLength)
-        #expect(total > SessionSearchChunker.maximumToolTextLength - 2 * SessionSearchChunker.maximumChunkLength)
-        #expect(chunks.allSatisfy { $0.text.count <= SessionSearchChunker.maximumChunkLength })
+        // Each cut is at a line end, so the line end joins the chunks again.
+        #expect(chunks.map(\.text).joined(separator: "\n") == (["Big", "$ cat big"] + lines).joined(separator: "\n"))
     }
 
     // MARK: - The cut at 2,000 characters

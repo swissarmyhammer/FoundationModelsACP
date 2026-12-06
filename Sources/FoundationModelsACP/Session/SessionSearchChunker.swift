@@ -113,10 +113,10 @@ public struct SessionSearchChunk: Sendable, Hashable {
 ///   its sender as the author.
 /// - Each tool call is one chunk or more of the kind `tool`: the title, the
 ///   text content, the output of its terminals and the patch text of its
-///   diffs (the changed paths when a diff has no patch), cut at
-///   ``maximumToolTextLength`` for each tool call. A terminal that a tool
-///   call names is in the chunk of that tool call. A terminal that no tool
-///   call names is a `tool` chunk of its own.
+///   diffs (the changed paths when a diff has no patch). All of the text is
+///   in the chunks, whatever its length. A terminal that a tool call names
+///   is in the chunk of that tool call. A terminal that no tool call names
+///   is a `tool` chunk of its own.
 /// - Each plan is one chunk of the kind `plan`: the text of its items, one
 ///   for each line.
 /// - The thoughts of a turn that follow one another are one chunk of the
@@ -131,10 +131,6 @@ public struct SessionSearchChunk: Sendable, Hashable {
 public enum SessionSearchChunker {
     /// The maximum length of the text of a chunk, in characters.
     public static let maximumChunkLength = 2_000
-
-    /// The maximum length of the text of one tool call, in UTF-8 bytes
-    /// (64 KB). The text after it is not searched.
-    public static let maximumToolTextLength = 64 * 1_024
 
     /// Makes the chunks of the entries of a transcript.
     ///
@@ -317,13 +313,9 @@ extension SessionSearchChunker {
                 guard !text.isEmpty else {
                     continue
                 }
-                var capped = (text: text, ranges: ranges)
-                if group.kind == .tool {
-                    capped = Self.capToolText(text: text, ranges: ranges)
-                }
                 let dates = dates
                 let date = ranges.lazy.compactMap { dates[$0.id] }.first
-                for piece in Self.split(Array(capped.text), ranges: capped.ranges) {
+                for piece in Self.split(Array(text), ranges: ranges) {
                     chunks.append(
                         SessionSearchChunk(
                             turn: group.turn,
@@ -421,7 +413,7 @@ extension SessionSearchChunker.Builder {
     }
 }
 
-// MARK: - Join, cap and split
+// MARK: - Join and split
 
 extension SessionSearchChunker.Builder {
     /// Joins the segments of a group, and gives the range of each entry.
@@ -449,36 +441,6 @@ extension SessionSearchChunker.Builder {
             }
         }
         return (text, ranges)
-    }
-
-    /// Cuts the text of a tool call at ``SessionSearchChunker/maximumToolTextLength``
-    /// UTF-8 bytes, at a character boundary, and cuts the ranges with it.
-    fileprivate static func capToolText(
-        text: String,
-        ranges: [SessionSearchChunk.EntryRange]
-    ) -> (text: String, ranges: [SessionSearchChunk.EntryRange]) {
-        guard text.utf8.count > SessionSearchChunker.maximumToolTextLength else {
-            return (text, ranges)
-        }
-        var bytes = 0
-        var kept = 0
-        for character in text {
-            let size = character.utf8.count
-            guard bytes + size <= SessionSearchChunker.maximumToolTextLength else {
-                break
-            }
-            bytes += size
-            kept += 1
-        }
-        let cut = String(text.prefix(kept))
-        let cutRanges = ranges.compactMap { entry -> SessionSearchChunk.EntryRange? in
-            let upper = min(entry.range.upperBound, kept)
-            guard entry.range.lowerBound < upper else {
-                return nil
-            }
-            return SessionSearchChunk.EntryRange(id: entry.id, range: entry.range.lowerBound..<upper)
-        }
-        return (cut, cutRanges)
     }
 
     /// Splits a text into pieces of at most

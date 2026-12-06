@@ -207,7 +207,7 @@ enum ImportFixtures {
         #expect(throws: ImportReadError.noReadableRecord) { try CodexSessionReader().readWhole(codex) }
     }
 
-    @Test func aLongToolTitleIsCut() throws {
+    @Test func aLongToolTitleIsNotCut() throws {
         let command = String(repeating: "echo word ", count: 30)
         let line = #"{"type":"assistant","uuid":"a","sessionId":"s","message":{"id":"m","role":"assistant","content":[{"type":"tool_use","id":"t","name":"Bash","input":{"command":"\#(command)"}}]}}"#
         let updates = try ClaudeCodeSessionReader().readWhole(Data(line.utf8)).updates
@@ -215,8 +215,6 @@ enum ImportFixtures {
             Issue.record("no tool call")
             return
         }
-        #expect(title.count == 80)
-        #expect(title.hasPrefix("Bash: echo word"))
-        #expect(title.hasSuffix("…"))
+        #expect(title == "Bash: " + command.trimmingCharacters(in: .whitespaces))
     }
 }

@@ -459,6 +459,20 @@ enum SessionMergeEngineFixtures {
         #expect(try Fixtures.terminal(Fixtures.terminalId, in: engine).output == kept)
     }
 
+    @Test func outputThatIsNotBase64IsCountedUntilAGoodSnapshot() throws {
+        var engine = SessionMergeEngine()
+        func count() throws -> Int {
+            try #require(engine.entries.first?.kind.terminal).undecodableOutputCount
+        }
+        engine.apply(Fixtures.terminalChunk(base64: Data("good".utf8).base64EncodedString()))
+        #expect(try count() == 0)
+        engine.apply(Fixtures.terminalChunk(base64: Self.invalidBase64))
+        engine.apply(Fixtures.terminalSnapshot(base64: Self.invalidBase64))
+        #expect(try count() == 2)
+        engine.apply(Fixtures.terminalSnapshot(base64: Data("all".utf8).base64EncodedString()))
+        #expect(try count() == 0)
+    }
+
     // MARK: - Plans
 
     @Test func aPlanUpdateReplacesThePlanAndKeepsItsFirstPosition() throws {

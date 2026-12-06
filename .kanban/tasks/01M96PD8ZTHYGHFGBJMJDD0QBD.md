@@ -1,6 +1,24 @@
 ---
-position_column: todo
-position_ordinal: '8280'
+comments:
+- actor: claude-code
+  id: 01m96t5d5pvhmtgmjchff40tdx
+  text: |-
+    Done (2026-12-06). `swift test` passes.
+
+    - Tool text 64 KiB: removed. All of the text is in the chunks.
+    - Tool title 80 characters: removed. The view owns the width.
+    - Kept updates (1024) and sessions (64): optional, nil (no limit) is the default. The router keeps an event only while no subscriber got it. The first subscriber of the other kind of stream gets the missed mark.
+    - HTTP body 16 MiB: no limit by default. A host can give `maximumBodyBytes`.
+    - Prompt 200 characters: kept, with D212 section 4.2 as the source, and a cut prompt ends with `…`. The coordinator asks the user if this number stays.
+    - Terminal output that is not base64: `AccumulatedTerminal.undecodableOutputCount` counts it.
+    - Terminal bytes in memory: a separate card, ^se7nb6a.
+
+    Not in the list and not changed: the HTTP header limit of 64 KiB (`HTTPRequestParser.maximumHeaderBytes`). It has no named source. A larger header gets 431, so it is not silent.
+
+    FoundationModelsACPClient does not compile with the optional limits until `ConnectionModel.swift` changes (lines 254, 269, 695).
+  timestamp: 2026-12-06T23:13:58.454973+00:00
+position_column: done
+position_ordinal: cf80
 title: Import limits with no source that make text not findable
 ---
 ## Why

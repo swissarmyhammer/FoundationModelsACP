@@ -82,13 +82,14 @@ public struct SessionFileMetadata: Sendable, Hashable {
     /// The title of the session, or `nil` when the windows have no title.
     public var title: String?
 
-    /// The first prompt, on one line and cut at
-    /// ``maximumPromptLength`` characters. It is `nil` for an automated
-    /// session and when the head of the file does not give it.
+    /// The first prompt, on one line. A prompt longer than
+    /// ``maximumPromptLength`` characters is cut there and ends with
+    /// ``promptCutMark``. It is `nil` for an automated session and when the
+    /// head of the file does not give it.
     public var firstPrompt: String?
 
-    /// The last prompt, on one line and cut at ``maximumPromptLength``
-    /// characters, or `nil` when the tail of the file does not give it.
+    /// The last prompt, on one line, or `nil` when the tail of the file does
+    /// not give it. It is cut and marked as ``firstPrompt`` is.
     public var lastPrompt: String?
 
     /// The date of the first record of the head of the file. It is `nil`
@@ -99,8 +100,14 @@ public struct SessionFileMetadata: Sendable, Hashable {
     public var lastDate: Date?
 
     /// The maximum length of ``firstPrompt`` and ``lastPrompt``, in
-    /// characters.
+    /// characters, with no ``promptCutMark``.
+    ///
+    /// The source is the design of D212 of Testudo, section 4.2 of
+    /// `session-import-redesign.md`: "Cut at 200 characters".
     public static let maximumPromptLength = 200
+
+    /// The mark after the text of a prompt that the reader cut.
+    public static let promptCutMark = "…"
 
     /// Makes the metadata.
     public init(

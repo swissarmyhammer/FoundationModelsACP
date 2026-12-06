@@ -47,12 +47,16 @@ public struct SequencedSessionEvent: Hashable, Sendable {
 /// of the connection, in order, and then the live events. A later
 /// subscription gets only the live events.
 ///
-/// The connection keeps the events before the first subscription only up to
-/// ``SessionUpdateBufferLimits/maximumUpdatesPerSession`` events in total,
-/// because a client that uses only the streams of single sessions never reads
-/// this stream. When the connection discards the kept events, it puts the
-/// sessions of the discarded events in ``sessionsWithMissedEvents``. It logs
-/// no warning for this stream.
+/// The connection keeps an event only while no subscriber got it. When a
+/// subscriber of a single session got an event first, the session is in
+/// ``sessionsWithMissedEvents``. Thus the kept events do not grow when a
+/// client reads only the streams of single sessions.
+///
+/// There is no limit by default. When the host sets
+/// ``SessionUpdateBufferLimits/maximumUpdatesPerSession``, this stream keeps
+/// at most that number of events in total. Past it, the connection discards
+/// the kept events and puts their sessions in ``sessionsWithMissedEvents``. It
+/// logs no warning for this stream.
 public struct SessionEventSubscription: Sendable {
     /// The events of all sessions: first the kept events, then the live
     /// events, in wire order. The stream finishes when the connection closes.
@@ -61,8 +65,9 @@ public struct SessionEventSubscription: Sendable {
     /// did not finish.
     public let events: AsyncStream<SequencedSessionEvent>
 
-    /// The sessions that have discarded events before this subscription was
-    /// attached.
+    /// The sessions that had events before this subscription that it does not
+    /// get, because a subscriber of the session got them first, or because a
+    /// limit discarded them.
     ///
     /// For these sessions, ``events`` does not hold all of the events. The
     /// client must not trust a state that it builds only from these events.

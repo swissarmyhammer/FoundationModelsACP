@@ -99,13 +99,21 @@ private let postRequest = "POST /acp HTTP/1.1\r\nHost: localhost\r\nContent-Leng
     }
 }
 
-@Test func aBodyPastTheLimitIsRefused() {
-    var parser = HTTPRequestParser()
-    let length = HTTPRequestParser.maximumBodyBytes + 1
+@Test func aBodyPastTheLimitOfTheHostIsRefused() throws {
+    var parser = HTTPRequestParser(maximumBodyBytes: 4)
 
+    #expect(try parser.append(wire("POST / HTTP/1.1\r\nContent-Length: 4\r\n\r\nbody")).count == 1)
     #expect(throws: HTTPParseError.bodyTooLarge) {
-        try parser.append(wire("POST / HTTP/1.1\r\nContent-Length: \(length)\r\n\r\n"))
+        try parser.append(wire("POST / HTTP/1.1\r\nContent-Length: 5\r\n\r\n"))
     }
+}
+
+@Test func aBodyHasNoLimitByDefault() throws {
+    var parser = HTTPRequestParser()
+    let body = Data(repeating: UInt8(ascii: "a"), count: 16_777_217)  // One byte more than the limit of before.
+
+    #expect(try parser.append(wire("POST / HTTP/1.1\r\nContent-Length: \(body.count)\r\n\r\n")).isEmpty)
+    #expect(try parser.append(body).first?.body == body)
 }
 
 // MARK: - The bearer token

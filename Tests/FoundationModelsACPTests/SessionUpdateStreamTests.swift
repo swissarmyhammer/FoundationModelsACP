@@ -467,8 +467,8 @@ func routerGivesTheOverflowMarkToTheFirstSubscriberOnly() {
 
 @Test
 func routerEvictsTheOldestBufferWhenOneSessionTooManyHasABuffer() async {
-    let (router, log) = makeRouter()
-    let sessionLimit = SessionUpdateBufferLimits.default.maximumSessions
+    let sessionLimit = 3
+    let (router, log) = makeRouter(limits: SessionUpdateBufferLimits(maximumSessions: sessionLimit))
     let sessions = (0...sessionLimit).map { SessionId(rawValue: "buffered-\($0)") }
     for session in sessions {
         router.deliver(notification(for: session, messageChunk(session.rawValue)))
@@ -492,6 +492,79 @@ func routerEvictsTheOldestBufferWhenOneSessionTooManyHasABuffer() async {
 
     #expect(log.messages.count == 1)
     #expect(log.messages.first?.contains(sessions[0].rawValue) == true)
+}
+
+@Test
+func routerKeepsEachUpdateOfEachSessionByDefault() async {
+    let (router, log) = makeRouter()
+    // More than the limits of before: 1024 updates and 64 sessions.
+    let updates = (0...1024).map { messageChunk("update-\($0)") }
+    for update in updates {
+        router.deliver(notification(for: sessionOne, update))
+    }
+    for number in 0...64 {
+        router.deliver(notification(for: SessionId(rawValue: "other-\(number)"), messageChunk("other")))
+    }
+
+    let subscription = router.subscribe(to: sessionOne)
+    var iterator = subscription.updates.makeAsyncIterator()
+    for update in updates {
+        #expect(await iterator.nextUpdate() == update)
+    }
+    #expect(!subscription.hasMissedUpdates)
+    #expect(log.messages.isEmpty)
+}
+
+@Test
+func aSubscriberOfAllSessionsTakesTheKeptUpdatesOfEachSession() async {
+    let (router, log) = makeRouter()
+    router.deliver(notification(for: sessionOne, messageChunk("kept")))
+    let all = router.subscribeToAllSessions()
+    router.deliver(notification(for: sessionTwo, messageChunk("live")))
+
+    var events = all.events.makeAsyncIterator()
+    #expect(await events.next()?.event == .update(messageChunk("kept")))
+    #expect(await events.next()?.event == .update(messageChunk("live")))
+    #expect(all.sessionsWithMissedEvents.isEmpty)
+
+    for session in [sessionOne, sessionTwo] {
+        let late = router.subscribe(to: session)
+        #expect(late.hasMissedUpdates)
+        router.deliver(notification(for: session, messageChunk("after")))
+        var updates = late.updates.makeAsyncIterator()
+        #expect(await updates.nextUpdate() == messageChunk("after"))
+    }
+    #expect(log.messages.isEmpty)
+}
+
+@Test
+func aSubscriberOfOneSessionTakesOnlyTheKeptUpdatesOfItsSession() async {
+    let (router, _) = makeRouter()
+    router.deliver(notification(for: sessionOne, messageChunk("one")))
+    router.deliver(notification(for: sessionTwo, messageChunk("two")))
+    let one = router.subscribe(to: sessionOne)
+    router.deliver(notification(for: sessionOne, messageChunk("one-live")))
+
+    let all = router.subscribeToAllSessions()
+    #expect(all.sessionsWithMissedEvents == [sessionOne])
+    var events = all.events.makeAsyncIterator()
+    #expect(await events.next()?.event == .update(messageChunk("two")))
+
+    var updates = one.updates.makeAsyncIterator()
+    #expect(await updates.nextUpdate() == messageChunk("one"))
+    #expect(await updates.nextUpdate() == messageChunk("one-live"))
+}
+
+@Test
+func anUpdateThatTheLimitTookFromTheStreamOfAllSessionsStaysForItsSession() async {
+    let (router, _) = makeRouter(limits: SessionUpdateBufferLimits(maximumUpdatesPerSession: 1))
+    router.deliver(notification(for: sessionOne, messageChunk("one")))
+    router.deliver(notification(for: sessionTwo, messageChunk("two")))
+
+    #expect(router.subscribeToAllSessions().sessionsWithMissedEvents == [sessionOne, sessionTwo])
+    let one = router.subscribe(to: sessionOne)
+    var updates = one.updates.makeAsyncIterator()
+    #expect(await updates.nextUpdate() == messageChunk("one"))
 }
 
 @Test

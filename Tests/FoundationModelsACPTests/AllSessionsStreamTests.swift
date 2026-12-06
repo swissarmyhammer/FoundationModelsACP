@@ -135,16 +135,17 @@ import Testing
     }
 
     @Test func eventsBeforeTheFirstSubscriberAreKeptInOrder() async throws {
-        let (client, agentEnd, _) = await Self.connect()
+        let (client, agentEnd, arrivals) = await Self.connect()
         defer {
             await client.close()
             agentEnd.close()
         }
         try await send(sessionUpdateEnvelope(Self.announce(Self.root, child: Self.child)), over: agentEnd)
         try await send(sessionUpdateEnvelope(Self.announce(Self.child, child: Self.grandchild)), over: agentEnd)
-        // A per-session subscriber proves the router read both frames.
-        var childUpdates = client.subscribe(to: Self.child).updates.makeAsyncIterator()
-        _ = await childUpdates.nextUpdate()
+        // The arrival of a later request proves the router read both frames.
+        try await send(Self.permissionRequest(id: "perm-1", session: Self.child), over: agentEnd)
+        var arrivalIterator = arrivals.makeAsyncIterator()
+        _ = await arrivalIterator.next()
 
         let subscription = client.subscribeToAllSessions()
         var events = subscription.events.makeAsyncIterator()
@@ -155,7 +156,7 @@ import Testing
 
     @Test func anOverflowBeforeTheFirstSubscriberMarksTheSessions() async throws {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let (_, continuation) = AsyncStream.makeStream(of: Arrival.self)
+        let (arrivals, continuation) = AsyncStream.makeStream(of: Arrival.self)
         let limits = SessionUpdateBufferLimits(maximumUpdatesPerSession: 1, maximumSessions: 1)
         let client = await ClientSideConnection(stream: clientEnd, bufferLimits: limits) { connection in
             RecordingClient(arrivals: continuation, latest: { connection.latestEventSequence })
@@ -164,12 +165,12 @@ import Testing
             await client.close()
             agentEnd.close()
         }
-        // A per-session subscriber proves the router read both frames.
-        var probe = client.subscribe(to: Self.root).updates.makeAsyncIterator()
         try await send(sessionUpdateEnvelope(Self.announce(Self.root, child: Self.child)), over: agentEnd)
         try await send(sessionUpdateEnvelope(Self.announce(Self.root, child: Self.grandchild)), over: agentEnd)
-        _ = await probe.nextUpdate()
-        _ = await probe.nextUpdate()
+        // The arrival of a later request proves the router read both frames.
+        try await send(Self.permissionRequest(id: "perm-1", session: Self.root), over: agentEnd)
+        var arrivalIterator = arrivals.makeAsyncIterator()
+        _ = await arrivalIterator.next()
 
         #expect(client.subscribeToAllSessions().sessionsWithMissedEvents == [Self.root])
     }

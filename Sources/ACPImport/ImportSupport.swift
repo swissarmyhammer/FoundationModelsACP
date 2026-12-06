@@ -6,9 +6,6 @@ typealias Record = [String: Any]
 
 /// The shared parts of the readers.
 enum ImportSupport {
-    /// The maximum length of the title of a tool call, in characters.
-    static let maximumTitleLength = 80
-
     /// The kind of a skipped line that is not JSON.
     static let invalidJSONKind = "invalid-json"
 
@@ -51,8 +48,9 @@ enum ImportSupport {
         return lines(of: window[start..<lastBreak])
     }
 
-    /// A prompt on one line, cut at
-    /// ``SessionFileMetadata/maximumPromptLength`` characters.
+    /// A prompt on one line. A prompt longer than
+    /// ``SessionFileMetadata/maximumPromptLength`` characters is cut there,
+    /// and ``SessionFileMetadata/promptCutMark`` follows the cut.
     ///
     /// - Returns: The prompt, or `nil` when it has only white space.
     static func promptPreview(_ text: String) -> String? {
@@ -60,7 +58,10 @@ enum ImportSupport {
         guard !line.isEmpty else {
             return nil
         }
-        return String(line.prefix(SessionFileMetadata.maximumPromptLength))
+        guard line.count > SessionFileMetadata.maximumPromptLength else {
+            return line
+        }
+        return line.prefix(SessionFileMetadata.maximumPromptLength) + SessionFileMetadata.promptCutMark
     }
 
     /// Parses one line as a JSON object.
@@ -98,15 +99,11 @@ enum ImportSupport {
         return try? Date(text, strategy: Date.ISO8601FormatStyle())
     }
 
-    /// The title of a tool call: the name, then a short form of the input,
-    /// at most ``maximumTitleLength`` characters.
+    /// The title of a tool call: the name, then one member of the input, on
+    /// one line. The title is not cut: the view that shows it owns the width.
     static func toolTitle(name: String, detail: String?) -> String {
         let detailLine = detail.map(singleLine) ?? ""
-        let title = detailLine.isEmpty ? name : "\(name): \(detailLine)"
-        guard title.count > maximumTitleLength else {
-            return title
-        }
-        return String(title.prefix(maximumTitleLength - 1)) + "…"
+        return detailLine.isEmpty ? name : "\(name): \(detailLine)"
     }
 
     /// Changes each run of white space to one space, and trims the ends.
