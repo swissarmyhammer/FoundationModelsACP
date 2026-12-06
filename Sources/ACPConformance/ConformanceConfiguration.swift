@@ -2,14 +2,6 @@ import Foundation
 
 /// The agent under test and the limits of a run.
 struct ConformanceConfiguration: Sendable {
-    /// The default longest wait for one step.
-    static let defaultTimeoutSeconds = 60
-    static let defaultTimeout = Duration.seconds(defaultTimeoutSeconds)
-
-    /// The default quiet time.
-    static let defaultQuietSeconds = 2
-    static let defaultQuiet = Duration.seconds(defaultQuietSeconds)
-
     /// The agent executable. The runner starts it once for each scenario.
     var executable: URL
 
@@ -26,12 +18,16 @@ struct ConformanceConfiguration: Sendable {
     /// The command line makes a new empty folder when `--cwd` is absent.
     var cwd = "/"
 
-    /// The longest wait for one step.
-    var timeout = defaultTimeout
+    /// The longest wait for one signal of the agent. `nil`, the default, is no
+    /// limit: the runner waits until the signal comes, the agent closes the
+    /// connection, or the person stops the runner.
+    var timeout: Duration?
 
     /// How long the wire must be quiet before the runner decides that an agent
-    /// will send nothing more. A turn that never reports `idle` ends this way.
-    var quiet = defaultQuiet
+    /// will send nothing more. With a value, a turn that never reports `idle`
+    /// ends this way, and a resume is recorded until the wire is quiet. `nil`,
+    /// the default, uses only the signals of the protocol.
+    var quiet: Duration?
 }
 
 /// The resume scenarios for an agent under test, read from a JSON file:
@@ -49,7 +45,8 @@ struct ConformanceScript: Codable, Sendable {
         var replayFrom: Bool?
 
         /// Stop the recording after the final status of this tool call. When
-        /// absent, the recording stops when the wire is quiet after the response.
+        /// absent, the recording stops at the response, or with `--quiet`, when
+        /// the wire is quiet after the response.
         var untilToolCall: String?
 
         init(sessionId: String? = nil, replayFrom: Bool? = nil, untilToolCall: String? = nil) {

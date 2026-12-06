@@ -54,7 +54,8 @@ new agent process.
 - `sessionId`: the session to resume. Absent means the created session.
 - `replayFrom`: send `replayFrom: start`. The default is true.
 - `untilToolCall`: end the recording after the final status of this tool call. Absent
-  means the recording ends when the wire is quiet after the response.
+  means the recording ends at the response, or with `--quiet`, when the wire is quiet
+  after the response.
 
 ### A child that runs when the process ends
 
@@ -72,8 +73,18 @@ the prompt call ends. The default is false.
 ### Use in CI
 
 Build the product `acp-conformance` from this package, and run it with the agent after `--`.
-Use `--json` when a job reads the result. Use `--quiet` to set how long the wire must be
-quiet before the runner decides that the agent sends nothing more.
+Use `--json` when a job reads the result.
+
+The runner has no default time limit. It waits for the signals of the protocol: the `idle`
+state of the session after a prompt or a cancel, and the response of `session/resume`. A
+wait also ends when the agent closes the connection. An agent that never sends a signal
+keeps the runner waiting until you stop it. Two options change this:
+
+- `--timeout`: the longest wait for one signal, in seconds. It does not limit the wait for
+  the response to a request.
+- `--quiet`: how long the wire must be quiet, in seconds, before the runner decides that the
+  agent sends nothing more. The runner then also records what the agent sends after the
+  response of `session/resume`.
 
     swift run acp-conformance --json -- .build/debug/acp-agent --stub-model
 

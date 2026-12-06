@@ -211,7 +211,8 @@ private final class OneShot<Value: Sendable>: Sendable {
 /// One TCP socket of a client: it reads requests, sends each to the router,
 /// and writes the responses or the agent-to-client stream.
 private final class HTTPSocketSession: Sendable {
-    /// The most bytes that one read takes: 64 KiB.
+    /// The most bytes that one read takes: 64 KiB. This is the size of one
+    /// read. It cuts nothing: the next read takes the bytes that follow.
     private static let readSize = 65_536
 
     /// The socket.

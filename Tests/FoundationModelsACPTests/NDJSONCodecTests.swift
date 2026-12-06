@@ -114,6 +114,16 @@ extension NDJSONFrame: Equatable {
     #expect(capture.messages.count == 1)
 }
 
+@Test func aLongMalformedLineHasAMarkOfTheCutAndItsByteCount() {
+    let capture = LogCapture()
+    let start = String(repeating: "x", count: 256)
+    let full = NDJSONCodec.decode(line: Data(start.utf8), logger: capture.logger)
+    #expect(full == .malformed(start))
+    let cut = NDJSONCodec.decode(line: Data((start + "yz").utf8), logger: capture.logger)
+    #expect(cut == .malformed("\(start)… (the first 256 of 258 bytes)"))
+    #expect(capture.messages.last?.contains("of 258 bytes") == true)
+}
+
 @Test func decodeSkipsBlankLinesSilently() {
     let capture = LogCapture()
     #expect(NDJSONCodec.decode(line: Data(), logger: capture.logger) == nil)

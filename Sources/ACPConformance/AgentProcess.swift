@@ -3,7 +3,7 @@ import FoundationModelsACP
 
 /// One running agent process with a connection and a recorder.
 final class AgentProcess: Sendable {
-    /// How often `wait` looks at the recorder.
+    /// How often `wait` looks at the recorder. It limits nothing.
     private static let pollMilliseconds = 20
     private static let pollInterval = Duration.milliseconds(pollMilliseconds)
 
@@ -34,6 +34,7 @@ final class AgentProcess: Sendable {
                         sequence: event.sequence, .response(id: id, method: method, succeeded: outcome == .succeeded))
                 }
             }
+            await recorder.close()
         }
     }
 
@@ -44,25 +45,29 @@ final class AgentProcess: Sendable {
         consumer.cancel()
     }
 
-    /// Waits until `condition` holds for the entries, or until the wire has
-    /// been quiet for the quiet time of the configuration, or until the timeout.
+    /// Waits until `condition` holds for the entries, or until the agent closes
+    /// the connection. The timeout and the quiet time of the configuration
+    /// also end the wait, when the person gave them.
     ///
-    /// - Parameter needsCondition: When true, only the condition ends the wait
-    ///   (and the timeout).
+    /// - Parameter needsCondition: When true, the quiet time does not end the wait.
     /// - Returns: Whether the condition held.
     @discardableResult
     func wait(needsCondition: Bool = false, until condition: ([RecordedRun.Entry]) -> Bool) async -> Bool {
         let clock = ContinuousClock()
-        let deadline = clock.now + configuration.timeout
+        let start = clock.now
         var lastCount = await recorder.count
-        var lastChange = clock.now
-        while clock.now < deadline, !Task.isCancelled {
+        var lastChange = start
+        while !Task.isCancelled {
+            // Read before the entries: after a close, the entries are complete.
+            let isClosed = await recorder.isClosed
             if condition(await recorder.entries) { return true }
+            if isClosed { return false }
+            if let timeout = configuration.timeout, clock.now - start >= timeout { return false }
             let count = await recorder.count
             if count != lastCount {
                 lastCount = count
                 lastChange = clock.now
-            } else if !needsCondition, clock.now - lastChange >= configuration.quiet {
+            } else if !needsCondition, let quiet = configuration.quiet, clock.now - lastChange >= quiet {
                 return false
             }
             try? await Task.sleep(for: Self.pollInterval)
@@ -70,8 +75,10 @@ final class AgentProcess: Sendable {
         return false
     }
 
-    /// Waits until the wire has been quiet for the quiet time.
+    /// Waits until the wire has been quiet for the quiet time. Without a quiet
+    /// time, it does not wait.
     func settle() async {
+        guard configuration.quiet != nil else { return }
         await wait { _ in false }
     }
 }

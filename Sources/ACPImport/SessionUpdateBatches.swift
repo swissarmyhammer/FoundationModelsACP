@@ -159,7 +159,8 @@ public struct SessionUpdateBatches: AsyncSequence, Sendable {
     /// file.
     public typealias Element = [SessionUpdate]
 
-    /// The default number of bytes of each read: 256 KB.
+    /// The default number of bytes of each read: 256 KB. This is the size of
+    /// one read. It cuts nothing: a line can continue in the next block.
     public static let defaultBlockSize = 262_144
 
     /// The bytes of the file.

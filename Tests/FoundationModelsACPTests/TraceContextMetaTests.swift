@@ -74,27 +74,40 @@ struct TraceContextMetaTests {
 
     // MARK: - tracestate limit
 
-    @Test func aTracestateAtTheLimitIsKept() throws {
-        let atLimit = String(repeating: "a", count: TraceContextMeta.maximumTracestateLength)
-        let context = try #require(TraceContextMeta(traceparent: validTraceparent, tracestate: atLimit))
-        #expect(context.tracestate == atLimit)
+    /// The `tracestate` that the codec keeps for a list of members.
+    private func kept(_ members: [String]) throws -> [String] {
+        let context = try #require(TraceContextMeta(traceparent: validTraceparent, tracestate: members.joined(separator: ",")))
+        return try #require(context.tracestate).split(separator: ",", omittingEmptySubsequences: false).map(String.init)
     }
 
-    @Test func aTracestateAboveTheLimitIsDropped() throws {
-        let tooLong = String(repeating: "a", count: TraceContextMeta.maximumTracestateLength + 1)
-        let context = try #require(TraceContextMeta(traceparent: validTraceparent, tracestate: tooLong))
-        #expect(context.traceparent == validTraceparent)
-        #expect(context.tracestate == nil)
+    @Test func aLongTracestateIsKept() throws {
+        // 32 members, and much longer than the 512 characters of the W3C minimum.
+        let members = (1...32).map { "k\($0)=" + String(repeating: "v", count: 200) }
+        #expect(try kept(members) == members)
+    }
 
-        let extracted = try #require(
-            TraceContextMeta.extract(
-                from: .object([
-                    TraceContextMeta.traceparentKey: .string(validTraceparent),
-                    TraceContextMeta.tracestateKey: .string(tooLong),
-                ])
-            )
-        )
-        #expect(extracted.tracestate == nil)
+    @Test func aListWithTooManyMembersLosesMembersFromTheEnd() throws {
+        let members = (1...34).map { "k\($0)=v" }
+        #expect(try kept(members) == Array(members.prefix(32)))
+    }
+
+    @Test func aListWithTooManyMembersLosesTheLongMembersFirst() throws {
+        var members = (1...33).map { "k\($0)=v" }
+        members[4] = "k5=" + String(repeating: "v", count: 126)  // 129 characters.
+        members[5] = "k6=" + String(repeating: "v", count: 125)  // 128 characters: not long.
+        #expect(try kept(members) == members.filter { !$0.hasPrefix("k5=") })
+    }
+
+    @Test func aListWithTooManyMembersLosesNoMoreLongMembersThanNecessary() throws {
+        var members = (1...33).map { "k\($0)=v" }
+        members[1] = "k2=" + String(repeating: "v", count: 200)
+        members[2] = "k3=" + String(repeating: "v", count: 200)
+        #expect(try kept(members) == members.filter { !$0.hasPrefix("k3=") })
+    }
+
+    @Test func emptyMembersGoBeforeAMemberWithAValue() throws {
+        let members = (1...32).map { "k\($0)=v" }
+        #expect(try kept(["", " "] + members) == members)
     }
 
     // MARK: - extract
