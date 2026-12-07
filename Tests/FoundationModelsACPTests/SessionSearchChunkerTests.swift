@@ -244,7 +244,7 @@ import Testing
             [Self.user("u1", "Go."), Self.agent("a1", String(repeating: "word ", count: 900)), Self.tool("c1", "Run")]
         )
         #expect(SessionSearchChunker.chunks(of: entries) == SessionSearchChunker.chunks(of: entries))
-        let replayed = SessionMergeEngine(replaying: SessionMergeEngine(replaying: []).transcriptUpdates + entries.map(\.replayUpdate)).entries
+        let replayed = SessionMergeEngine(replaying: SessionMergeEngine(replaying: []).transcriptUpdates + entries.flatMap { $0.replayUpdates(outputPieces: \.outputPieces) }).entries
         #expect(SessionSearchChunker.chunks(of: replayed) == SessionSearchChunker.chunks(of: entries))
     }
 }

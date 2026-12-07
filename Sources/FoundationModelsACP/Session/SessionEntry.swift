@@ -237,10 +237,25 @@ extension SessionEntry.Kind {
 }
 
 extension SessionEntry {
-    /// The one session update that makes this entry in an empty engine, with
-    /// the same identifier and the same state.
-    internal var replayUpdate: SessionUpdate {
-        switch kind {
+    /// The session updates that make this entry in an empty engine, with the
+    /// same identifier and the same state. Only a terminal has more than one.
+    ///
+    /// - Parameter outputPieces: Gives the output of a terminal.
+    internal func replayUpdates(
+        outputPieces: (AccumulatedTerminal) throws -> [Data]
+    ) rethrows -> [SessionUpdate] {
+        if case .terminal(let terminalId, let terminal) = kind {
+            return terminal.replayUpdates(terminalId: terminalId, pieces: try outputPieces(terminal))
+        }
+        return [kind.singleReplayUpdate].compactMap { $0 }
+    }
+}
+
+extension SessionEntry.Kind {
+    /// The one session update that makes an entry of this kind, or `nil` for
+    /// a terminal, which can need more than one.
+    fileprivate var singleReplayUpdate: SessionUpdate? {
+        switch self {
         case .userMessage(let message):
             .userMessage(UserMessage(messageId: message.messageId, content: .value(message.content), meta: message.meta))
         case .agentMessage(let message):
@@ -249,8 +264,8 @@ extension SessionEntry {
             .agentThought(AgentThought(messageId: message.messageId, content: .value(message.content), meta: message.meta))
         case .toolCall(let toolCall):
             .toolCallUpdate(toolCall)
-        case .terminal(let terminalId, let terminal):
-            .terminalUpdate(terminal.replayUpdate(terminalId: terminalId))
+        case .terminal:
+            nil
         case .plan(let plan):
             .planUpdate(plan)
         case .compaction(let compaction):

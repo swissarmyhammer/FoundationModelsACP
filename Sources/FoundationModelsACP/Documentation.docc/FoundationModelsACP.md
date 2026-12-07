@@ -34,6 +34,14 @@ connection over a transport, a merge engine that builds session state from
 - ``SessionForkCapabilities``
 - ``SAH/ForkCut``
 
+### Terminal output
+
+- ``AccumulatedTerminal``
+- ``TerminalOutputBytes``
+- ``TerminalOutputFailure``
+- ``SessionMergeEngine/init(terminalOutputFile:)``
+- ``SessionMergeEngine/storableTranscriptUpdates()``
+
 ### Session search
 
 - ``SessionSearchChunker``

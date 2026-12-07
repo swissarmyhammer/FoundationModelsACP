@@ -376,7 +376,7 @@ extension SessionSearchChunker.Builder {
         if let command = terminal.command.value {
             lines.append("$ " + command)
         }
-        lines.append(String(decoding: terminal.output, as: UTF8.self))
+        lines.append(terminal.outputText)
         return trimmed(lines.joined(separator: "\n"))
     }
 

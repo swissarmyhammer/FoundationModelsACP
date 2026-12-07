@@ -31,8 +31,16 @@ public struct AccumulatedTerminal: Hashable, Sendable {
     public var meta: PatchField<JSONValue> = .unchanged
 
     /// The terminal's accumulated output bytes, decoded from base64 as they
-    /// arrive.
-    public var output = Data()
+    /// arrive. They are in a file when the host of the engine gives one.
+    public internal(set) var output: TerminalOutputBytes
+
+    /// Tells that output bytes are lost because a write failed, for example
+    /// on a full disk. It is `nil` when no write failed.
+    ///
+    /// When it is not `nil`, ``output`` is not complete. A later snapshot
+    /// that is written, or a cleared output, sets it to `nil`. A replay gives
+    /// it as a line of text after the output.
+    public internal(set) var outputFailure: TerminalOutputFailure?
 
     /// The number of output updates (chunks and snapshots) since the last
     /// good snapshot whose data was not valid base64. Their bytes are not in
@@ -47,7 +55,36 @@ public struct AccumulatedTerminal: Hashable, Sendable {
 
     /// Creates a terminal with every field unknown — the state a
     /// never-before-seen `terminalId` starts in.
-    public init() {}
+    public init() {
+        self.init(makeOutputFile: nil)
+    }
+
+    /// Creates a terminal with every field unknown.
+    ///
+    /// - Parameter makeOutputFile: Makes a new empty file for the output, or
+    ///   `nil` to keep the output in memory.
+    internal init(makeOutputFile: (@Sendable () throws -> URL)?) {
+        output = TerminalOutputBytes(makeFile: makeOutputFile)
+    }
+}
+
+/// Output bytes of a terminal that are lost because a write failed.
+public struct TerminalOutputFailure: Hashable, Sendable {
+    /// The number of bytes that are lost.
+    public let lostByteCount: Int
+
+    /// The reason of the last failed write, for a person. It has no path.
+    public let reason: String
+
+    /// Makes a failure.
+    ///
+    /// - Parameters:
+    ///   - lostByteCount: The number of bytes that are lost.
+    ///   - reason: The reason of the last failed write.
+    public init(lostByteCount: Int, reason: String) {
+        self.lostByteCount = lostByteCount
+        self.reason = reason
+    }
 }
 
 extension AccumulatedTerminal {
@@ -70,8 +107,8 @@ extension AccumulatedTerminal {
         case .unchanged:
             break
         case .cleared:
-            output = Data()
-            undecodableOutputCount = 0
+            output.removeAll()
+            markOutputComplete()
         case .value(let snapshot):
             // A snapshot that does not decode as base64 does not replace
             // good bytes with bad ones. The count tells the client that the
@@ -80,8 +117,9 @@ extension AccumulatedTerminal {
                 undecodableOutputCount += 1
                 return
             }
-            output = bytes
-            undecodableOutputCount = 0
+            if write(bytes, { try $0.replace(with: bytes) }) {
+                markOutputComplete()
+            }
         }
     }
 
@@ -95,28 +133,112 @@ extension AccumulatedTerminal {
             undecodableOutputCount += 1
             return
         }
-        output.append(bytes)
+        write(bytes) { try $0.append(bytes) }
     }
 
-    /// Makes the one `terminal_update` that gives this terminal state to an
-    /// empty terminal.
+    /// Changes the output, and records a failure in ``outputFailure``.
     ///
-    /// The update carries the output as a snapshot only when there are
-    /// output bytes. An empty terminal also has no output bytes, so the
-    /// update can omit the field.
+    /// - Parameters:
+    ///   - bytes: The bytes to write.
+    ///   - change: Writes them.
+    /// - Returns: `true` when the write did not fail.
+    @discardableResult
+    private mutating func write(_ bytes: Data, _ change: (inout TerminalOutputBytes) throws -> Void) -> Bool {
+        do {
+            try change(&output)
+            return true
+        } catch {
+            outputFailure = TerminalOutputFailure(
+                lostByteCount: (outputFailure?.lostByteCount ?? 0) + bytes.count,
+                reason: Self.reason(of: error)
+            )
+            return false
+        }
+    }
+
+    private mutating func markOutputComplete() {
+        undecodableOutputCount = 0
+        outputFailure = nil
+    }
+}
+
+// MARK: - Reading and replaying the output
+
+extension AccumulatedTerminal {
+    /// All of the output as text, for a reader that needs all of it.
     ///
-    /// - Parameter terminalId: The identifier of the terminal.
-    /// - Returns: The terminal update.
-    internal func replayUpdate(terminalId: TerminalId) -> TerminalUpdate {
-        TerminalUpdate(
+    /// Bytes that are not valid UTF-8 become U+FFFD. When bytes are lost
+    /// (``outputFailure``), or when the output cannot be read, for example
+    /// because its file is missing, a line in brackets tells it.
+    public var outputText: String {
+        String(decoding: outputPieces.reduce(into: Data()) { $0.append($1) }, as: UTF8.self)
+    }
+
+    /// The updates that give this terminal state to a terminal, in order. They
+    /// also replace an output that the terminal has already.
+    ///
+    /// 1. One `terminal_update` with the fields. Its output snapshot is the
+    ///    first chunk that arrived.
+    /// 2. One `terminal_output_chunk` for each later chunk, as it arrived.
+    /// 3. One `terminal_update` with only the exit status, so that no output
+    ///    comes after the exit.
+    ///
+    /// An output of at most one chunk gives only the first update, and that
+    /// update then has the exit status.
+    ///
+    /// - Parameters:
+    ///   - terminalId: The identifier of the terminal.
+    ///   - pieces: The output: ``outputPieces`` or ``readOutputPieces()``.
+    /// - Returns: The updates.
+    internal func replayUpdates(terminalId: TerminalId, pieces: [Data]) -> [SessionUpdate] {
+        let chunks = pieces.dropFirst().map { piece in
+            SessionUpdate.terminalOutputChunk(TerminalOutputChunk(data: piece.base64EncodedString(), terminalId: terminalId))
+        }
+        let first = TerminalUpdate(
             terminalId: terminalId,
             capabilities: capabilities,
             command: command,
             cwd: cwd,
-            exitStatus: exitStatus,
-            output: output.isEmpty ? .unchanged : .value(TerminalOutput(data: output.base64EncodedString())),
+            exitStatus: chunks.isEmpty ? exitStatus : .unchanged,
+            output: pieces.first.map { .value(TerminalOutput(data: $0.base64EncodedString())) } ?? .unchanged,
             size: size,
             meta: meta
         )
+        let exit = chunks.isEmpty || exitStatus == .unchanged
+            ? [] : [SessionUpdate.terminalUpdate(TerminalUpdate(terminalId: terminalId, exitStatus: exitStatus))]
+        return [.terminalUpdate(first)] + chunks + exit
+    }
+
+    /// The chunks of the output, and the line that tells about lost bytes.
+    /// When the output cannot be read, it is one line that tells so.
+    internal var outputPieces: [Data] {
+        do {
+            return try readOutputPieces()
+        } catch {
+            return [Data("[The output of this terminal is not available: \(Self.reason(of: error)).]\n".utf8)]
+        }
+    }
+
+    /// The chunks of the output, and the line that tells about lost bytes.
+    ///
+    /// - Throws: `POSIXError` when the output cannot be read.
+    internal func readOutputPieces() throws -> [Data] {
+        let chunks = try output.chunkRanges.map { try output.data(in: $0) }
+        guard let outputFailure else {
+            return chunks
+        }
+        let line = "[The output of this terminal is not complete: "
+            + "\(outputFailure.lostByteCount) bytes are lost: \(outputFailure.reason).]\n"
+        return chunks + [Data(((output.isEmpty ? "" : "\n") + line).utf8)]
+    }
+
+    /// The reason of an error, for a person. It has no path, because a
+    /// replay sends it to another machine.
+    private static func reason(of error: any Error) -> String {
+        switch error {
+        case let error as POSIXError where error.code == .ENOENT: "the output file is missing"
+        case let error as POSIXError: String(cString: strerror(error.code.rawValue))
+        default: "the output file cannot be made"
+        }
     }
 }

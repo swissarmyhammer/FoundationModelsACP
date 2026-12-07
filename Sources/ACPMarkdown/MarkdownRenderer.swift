@@ -438,7 +438,7 @@ struct MarkdownRenderer {
         if let command = terminal.command.value {
             lines.append("$ " + command)
         }
-        let output = MarkdownText.trimmedTrailing(String(decoding: terminal.output, as: UTF8.self))
+        let output = MarkdownText.trimmedTrailing(terminal.outputText)
         if !output.isEmpty {
             lines.append(output)
         }

@@ -96,7 +96,7 @@ import Testing
         #expect(toolCall.kind == .value(.execute))
 
         let terminal = try #require(engine.entry(withID: .terminal(Self.terminalId))?.kind.terminal)
-        #expect(terminal.output == Data("late start\n".utf8))
+        #expect(try terminal.output.data() == Data("late start\n".utf8))
         #expect(terminal.exitStatus == .value(TerminalExitStatus(exitCode: 0)), "the straggler after idle must still be applied")
     }
 }
