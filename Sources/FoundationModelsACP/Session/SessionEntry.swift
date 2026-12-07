@@ -4,7 +4,9 @@ import Foundation
 ///
 /// An entry has a stable identifier and a kind. The identifier comes from the
 /// wire identifier of the item (for example, the `messageId` of a message).
-/// Thus, an entry that an agent replays keeps the same identifier. Each later
+/// Thus, an entry that an agent replays keeps the same identifier. Only an
+/// entry with no wire identifier (``ID/unidentified(position:)``) can get
+/// another identifier in a replay. Each later
 /// update for the same item changes the entry, and the entry keeps the
 /// position where it first appeared.
 public struct SessionEntry: Hashable, Sendable, Identifiable {
@@ -40,8 +42,13 @@ public struct SessionEntry: Hashable, Sendable, Identifiable {
 
         /// An entry that has no wire identifier: an unknown session update,
         /// or a plan update with unknown content and no `planId`. The value is
-        /// the position of the entry in the transcript. A replay in the same
-        /// order gives the same position.
+        /// the position of the entry in the transcript.
+        ///
+        /// This identifier is correct only in one ``SessionMergeEngine``,
+        /// where an entry never moves. Do not store it, do not send it, and do
+        /// not use it with another engine: a replay in another order gives
+        /// the same position to another entry. Thus ``searchHitID`` is `nil`
+        /// for it.
         case unidentified(position: Int)
     }
 
