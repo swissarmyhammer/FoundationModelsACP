@@ -22,13 +22,15 @@ public struct TraceContextMeta: Sendable, Hashable {
     /// The `_meta` member name for the W3C `tracestate` value.
     public static let tracestateKey = "tracestate"
 
-    /// The maximum length of a `tracestate` value that the codec keeps, in
-    /// characters.
+    /// The maximum number of members of a `tracestate` list.
     ///
-    /// The W3C Trace Context specification tells a vendor to send at least 512
-    /// characters of `tracestate`. The codec drops a longer value completely.
-    /// It does not cut the value, because a cut can break a list member.
-    public static let maximumTracestateLength = 512
+    /// The source is W3C Trace Context, section 3.3.1.1 (the `tracestate`
+    /// field value): "There can be a maximum of 32 list-members in a list."
+    ///
+    /// The text gives no maximum length. Section 3.3.1.5 gives a minimum:
+    /// "Vendors SHOULD propagate at least 512 characters of a combined
+    /// header." Thus the codec has no limit for the length.
+    public static let maximumTracestateMemberCount = 32
 
     /// The W3C `traceparent` value: `version-traceid-parentid-flags`.
     ///
@@ -37,7 +39,8 @@ public struct TraceContextMeta: Sendable, Hashable {
 
     /// The W3C `tracestate` value, or `nil` when there is no value.
     ///
-    /// The value is opaque to the codec. The codec does not parse it.
+    /// The codec does not read the members. It changes only a list that has
+    /// more than ``maximumTracestateMemberCount`` members.
     public let tracestate: String?
 
     /// Makes a trace context from its W3C values.
@@ -56,8 +59,13 @@ public struct TraceContextMeta: Sendable, Hashable {
     /// can then be longer, but only when the next character is `-`. A
     /// version-00 value must be exactly 55 characters.
     ///
-    /// The initializer drops a `tracestate` that is longer than
-    /// ``maximumTracestateLength``. The trace context stays valid without it.
+    /// The initializer keeps a `tracestate` of any length. When the list has
+    /// more than ``maximumTracestateMemberCount`` members, the initializer
+    /// removes whole members until the list has that number, as section
+    /// 3.3.1.5 of the W3C text tells: "the vendor MUST truncate whole entries.
+    /// Entries larger than 128 characters long SHOULD be removed first. Then
+    /// entries SHOULD be removed starting from the end of tracestate." It
+    /// removes empty members before all others, because they carry nothing.
     ///
     /// - Parameters:
     ///   - traceparent: The W3C `traceparent` value.
@@ -67,9 +75,30 @@ public struct TraceContextMeta: Sendable, Hashable {
             return nil
         }
         self.traceparent = traceparent
-        self.tracestate = tracestate.flatMap { value in
-            value.count <= Self.maximumTracestateLength ? value : nil
+        self.tracestate = tracestate.map(Self.withAllowedMemberCount)
+    }
+
+    /// The length above which a member is removed first, in characters. The
+    /// source is W3C Trace Context, section 3.3.1.5.
+    private static let longMemberLength = 128
+
+    /// Removes whole members from a list that has too many.
+    ///
+    /// - Parameter tracestate: The W3C `tracestate` value.
+    /// - Returns: The same value when the number of members is allowed, else
+    ///   the value with the members that stay, in their order.
+    private static func withAllowedMemberCount(_ tracestate: String) -> String {
+        var members = tracestate.split(separator: ",", omittingEmptySubsequences: false)
+        guard members.count > maximumTracestateMemberCount else {
+            return tracestate
         }
+        members.removeAll { $0.allSatisfy(\.isWhitespace) }
+        while members.count > maximumTracestateMemberCount,
+            let long = members.lastIndex(where: { $0.count > longMemberLength })
+        {
+            members.remove(at: long)
+        }
+        return members.prefix(maximumTracestateMemberCount).joined(separator: ",")
     }
 
     /// Reads the trace context from an ACP `_meta` value.

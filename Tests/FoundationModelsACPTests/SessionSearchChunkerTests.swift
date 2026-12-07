@@ -233,7 +233,7 @@ import Testing
             [Self.user("u1", "Go."), Self.agent("a1", String(repeating: "word ", count: 900)), Self.tool("c1", "Run")]
         )
         #expect(SessionSearchChunker.chunks(of: entries) == SessionSearchChunker.chunks(of: entries))
-        let replayed = SessionMergeEngine(replaying: SessionMergeEngine(replaying: []).transcriptUpdates + entries.map(\.replayUpdate)).entries
+        let replayed = SessionMergeEngine(replaying: SessionMergeEngine(replaying: []).transcriptUpdates + entries.flatMap { $0.replayUpdates(outputPieces: \.outputPieces) }).entries
         #expect(SessionSearchChunker.chunks(of: replayed) == SessionSearchChunker.chunks(of: entries))
     }
 }
@@ -249,24 +249,36 @@ import Testing
         .plan(PlanId(rawValue: "plan-1")),
         .compaction(CompactionId(rawValue: "k1")),
         .sessionMessage(MessageId(rawValue: "m1")),
-        .unidentified(position: 7),
     ]
 
     @Test(arguments: ids)
-    func eachIdRoundTrips(_ id: SessionEntry.ID) {
-        #expect(SessionEntry.ID(searchHitID: id.searchHitID) == id)
-        #expect(SessionEntry.ID(id.description) == id)
+    func eachIdRoundTrips(_ id: SessionEntry.ID) throws {
+        let text = try #require(id.searchHitID)
+        #expect(SessionEntry.ID(searchHitID: text) == id)
     }
 
     @Test func theTextFormIsKindColonWireId() {
         #expect(Self.ids.map(\.searchHitID) == [
             "user:u-1", "agent:a:1", "thought:t1", "tool:call-1", "terminal:term-1",
-            "plan:plan-1", "compaction:k1", "message:m1", "position:7",
+            "plan:plan-1", "compaction:k1", "message:m1",
         ])
     }
 
-    @Test(arguments: ["", "user", "nope:1", "position:-1", "position:x", "position:07"])
+    @Test(arguments: ["", "user", "nope:1", "position:7"])
     func aWrongTextIsNotAnId(_ text: String) {
         #expect(SessionEntry.ID(searchHitID: text) == nil)
+    }
+
+    /// A replay in another order gives the position of one plan to the other
+    /// plan, so a text form with the position would name the wrong plan.
+    @Test func anEntryWithNoWireIdHasNoTextForm() {
+        let updates = ["first", "second"].map { name in
+            SessionUpdate.planUpdate(PlanUpdate(plan: .unknown("_future", .object(["name": .string(name)]))))
+        }
+        let entries = SessionMergeEngine(replaying: updates).entries
+        let reordered = SessionMergeEngine(replaying: updates.reversed()).entries
+        #expect(entries.map(\.id) == reordered.map(\.id))
+        #expect(entries.map(\.kind) != reordered.map(\.kind))
+        #expect(entries.map(\.id.searchHitID) == [nil, nil])
     }
 }

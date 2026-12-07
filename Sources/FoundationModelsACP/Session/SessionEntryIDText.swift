@@ -1,11 +1,13 @@
 import Foundation
 
 extension SessionEntry.ID {
-    /// The one text form of an entry identifier: `<kind>:<wire id>`.
+    /// The one text form of an entry identifier: `<kind>:<wire id>`, or `nil`
+    /// for an entry that has no wire identifier.
     ///
-    /// The search uses this form. ``SessionSearchChunker`` writes it, the
-    /// server puts it in the `entryId` of a search hit, and a client reads
-    /// it with ``init(searchHitID:)``. The kinds are:
+    /// A search hit and a read of a transcript must both carry this value (the
+    /// `entryId` of a hit, and `SessionTranscriptMessage.entryID` of
+    /// FoundationModelsMultitool). Then a read can find the message of a hit.
+    /// A client reads the text with ``init(searchHitID:)``. The kinds are:
     ///
     /// | Case | Text |
     /// |---|---|
@@ -17,11 +19,17 @@ extension SessionEntry.ID {
     /// | ``plan(_:)`` | `plan:<planId>` |
     /// | ``compaction(_:)`` | `compaction:<compactionId>` |
     /// | ``sessionMessage(_:)`` | `message:<messageId>` |
-    /// | ``unidentified(position:)`` | `position:<position>` |
+    /// | ``unidentified(position:)`` | `nil` |
     ///
     /// The wire id follows the first `:` without change, so a wire id that
     /// has a `:` in it reads back the same.
-    public var searchHitID: String {
+    ///
+    /// An ``unidentified(position:)`` entry has no text form, because its
+    /// position can name another entry when an agent replays the transcript
+    /// in another order. Only its message number
+    /// (``SessionEntry/messageNumbers(of:)``) can name it, when it has one,
+    /// and that number can also move on such a replay.
+    public var searchHitID: String? {
         switch self {
         case .userMessage(let id): "\(Self.userTag):\(id.rawValue)"
         case .agentMessage(let id): "\(Self.agentTag):\(id.rawValue)"
@@ -31,15 +39,15 @@ extension SessionEntry.ID {
         case .plan(let id): "\(Self.planTag):\(id.rawValue)"
         case .compaction(let id): "\(Self.compactionTag):\(id.rawValue)"
         case .sessionMessage(let id): "\(Self.messageTag):\(id.rawValue)"
-        case .unidentified(let position): "\(Self.positionTag):\(position)"
+        case .unidentified: nil
         }
     }
 
     /// Reads the text form that ``searchHitID`` writes.
     ///
     /// - Parameter text: The text form, `<kind>:<wire id>`.
-    /// - Returns: `nil` when the kind is not known, or when a `position`
-    ///   is not a whole number that is not negative.
+    /// - Returns: `nil` when the kind is not known. The text `position:<n>`, which
+    ///   an earlier version wrote, also gives `nil`.
     public init?(searchHitID text: String) {
         guard let colon = text.firstIndex(of: ":") else {
             return nil
@@ -55,11 +63,6 @@ extension SessionEntry.ID {
         case Self.planTag: self = .plan(PlanId(rawValue: value))
         case Self.compactionTag: self = .compaction(CompactionId(rawValue: value))
         case Self.messageTag: self = .sessionMessage(MessageId(rawValue: value))
-        case Self.positionTag:
-            guard let position = Int(value), position >= 0, String(position) == value else {
-                return nil
-            }
-            self = .unidentified(position: position)
         default: return nil
         }
     }
@@ -72,19 +75,4 @@ extension SessionEntry.ID {
     private static let planTag = "plan"
     private static let compactionTag = "compaction"
     private static let messageTag = "message"
-    private static let positionTag = "position"
-}
-
-extension SessionEntry.ID: LosslessStringConvertible {
-    /// The text form ``searchHitID``: `<kind>:<wire id>`.
-    public var description: String {
-        searchHitID
-    }
-
-    /// Reads the text form ``searchHitID``.
-    ///
-    /// - Parameter description: The text form, `<kind>:<wire id>`.
-    public init?(_ description: String) {
-        self.init(searchHitID: description)
-    }
 }

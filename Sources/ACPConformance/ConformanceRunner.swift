@@ -79,14 +79,17 @@ enum ConformanceRunner {
         } catch {
             failure = "\(error)"
         }
-        await agent.wait { stateSeen($0, session, idle: true) }
+        if failure == nil {
+            await agent.wait { responded($0, WireMethod.prompt) && stateSeen($0, session, idle: true) }
+        }
         let run = await finish(agent, name: name, failure: failure)
         results += ConformanceEvaluator.turn(run, session: session)
         return TurnOutcome(results: results, session: session, run: run)
     }
 
     /// A prompt that the runner does not wait for. The runner closes the agent
-    /// as soon as a second session reports `running`, or when the wire is quiet.
+    /// as soon as a second session reports `running`. The turn can also end with
+    /// no second session: the prompted session reports `idle`, or the prompt fails.
     private static func playInterruptedTurn(
         _ configuration: ConformanceConfiguration, session: SessionId
     ) async -> (run: RecordedRun, session: SessionId) {
@@ -104,7 +107,10 @@ enum ConformanceRunner {
                     return nil
                 }
             }
-            await agent.wait { childRunning($0, root: created) }
+            await agent.wait {
+                childRunning($0, root: created) || stateSeen($0, created, idle: true)
+                    || responded($0, WireMethod.prompt, succeeded: false)
+            }
             var run = await finish(agent, name: name, failure: nil)
             prompt.cancel()
             run.failure = await prompt.value
@@ -122,7 +128,7 @@ enum ConformanceRunner {
             do {
                 _ = try await agent.client.prompt(
                     PromptRequest(prompt: [.text(TextContent(text: holdText))], sessionId: created))
-                await agent.wait { stateSeen($0, created, idle: false) }
+                await agent.wait { stateSeen($0, created, idle: false) || stateSeen($0, created, idle: true) }
                 try await agent.client.sessionCancel(CancelSessionNotification(sessionId: created))
                 await agent.wait { stateSeen($0, created, idle: true) }
             } catch {
@@ -155,6 +161,8 @@ enum ConformanceRunner {
             if let call = step.untilToolCall {
                 await agent.wait(needsCondition: true) { finalToolCall($0, call) }
             } else {
+                // The agent sends the replay and the current state before the response.
+                await agent.wait { responded($0, WireMethod.resume) }
                 await agent.settle()
             }
         } catch let error as RequestError where error.code == .methodNotFound {
@@ -244,6 +252,14 @@ enum ConformanceRunner {
     /// Whether the session reported `idle` (or, when `idle` is false, `running`).
     private static func stateSeen(_ entries: [RecordedRun.Entry], _ session: SessionId, idle: Bool) -> Bool {
         ConformanceEvaluator.states(in: entries, session: session).contains { $0.kind == (idle ? .idle : .running) }
+    }
+
+    /// Whether the entries have a response to `method` (with this result, when it is given).
+    private static func responded(_ entries: [RecordedRun.Entry], _ method: String, succeeded: Bool? = nil) -> Bool {
+        entries.contains { entry in
+            guard case .response(_, method, let result) = entry else { return false }
+            return succeeded == nil || succeeded == result
+        }
     }
 
     /// Whether a session other than `root` reported `running`.

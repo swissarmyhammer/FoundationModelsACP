@@ -26,6 +26,17 @@ import Testing
         #expect(options.configuration.environment?["B"] == "2=3")
     }
 
+    @Test func theRunnerHasATimeLimitOnlyWhenThePersonGivesOne() throws {
+        let plain = try ConformanceCommand.parse(["--cwd", "/work", "--", "/bin/agent"]).configuration
+        #expect(plain.timeout == nil)
+        #expect(plain.quiet == nil)
+        let limited = try ConformanceCommand.parse(
+            ["--timeout", "5", "--quiet", "1.5", "--cwd", "/work", "--", "/bin/agent"]
+        ).configuration
+        #expect(limited.timeout == .seconds(5))
+        #expect(limited.quiet == .seconds(1.5))
+    }
+
     @Test func aMissingAgentCommandIsAUsageError() {
         #expect(throws: ConformanceCommand.UsageError.self) { try ConformanceCommand.parse(["--json"]) }
     }

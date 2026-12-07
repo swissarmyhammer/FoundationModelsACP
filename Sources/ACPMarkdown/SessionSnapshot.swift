@@ -11,8 +11,9 @@ import FoundationModelsACP
 /// The content rules:
 ///
 /// - The builder folds the updates with a `SessionMergeEngine`. The
-///   snapshot has one update for each transcript entry, in the order of the
-///   transcript (`SessionMergeEngine/transcriptUpdates`).
+///   snapshot has the updates of the transcript entries, in the order of the
+///   transcript (`SessionMergeEngine/transcriptUpdates`). Only a terminal can
+///   have more than one.
 /// - The state updates (commands, configuration options, usage, session
 ///   information, state, sub-agents) and the notices are not in the
 ///   snapshot, as in the export.
@@ -28,8 +29,8 @@ public struct SessionSnapshot: Hashable, Sendable {
     /// The version of the coded form that this library writes.
     public static let formatVersion = 1
 
-    /// The session updates after the content rules, one for each transcript
-    /// entry.
+    /// The session updates after the content rules, in the order of the
+    /// transcript. Only a terminal entry can have more than one.
     public let updates: [SessionUpdate]
 
     /// The Markdown of the updates: ``SessionMarkdown/render(updates:options:)``

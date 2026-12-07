@@ -9,7 +9,10 @@ extension SessionEntry {
     ///
     /// The merge engine only adds entries at the end, and an entry never
     /// changes from or to the unknown kind. Thus a number does not change when
-    /// the transcript grows.
+    /// the transcript grows. But a number can name another message after a
+    /// resume, when the agent replays the transcript in another order. The
+    /// identifier of the entry (``SessionEntry/ID/searchHitID``) does not
+    /// change then, so when there is an identifier, use it before the number.
     ///
     /// - Parameter entries: All entries of the transcript, in order
     ///   (``SessionMergeEngine/entries``).

@@ -5,9 +5,17 @@ actor WireRecorder {
     private var items: [(sequence: UInt64, entry: RecordedRun.Entry)] = []
     private var revision = 0
 
+    /// Whether the connection closed. No more updates come.
+    private(set) var isClosed = false
+
     func add(sequence: UInt64, _ entry: RecordedRun.Entry) {
         items.append((sequence, entry))
         revision += 1
+    }
+
+    /// Records that the connection closed.
+    func close() {
+        isClosed = true
     }
 
     /// The entries so far, ordered by the wire sequence number.

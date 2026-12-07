@@ -113,17 +113,64 @@ public struct SessionMergeEngine: Hashable, Sendable {
     /// The index in ``entries`` of each entry identifier.
     private var indexByID: [SessionEntry.ID: Int] = [:]
 
-    /// Creates an engine with an empty transcript and no session state.
+    /// The source of the files for the terminal output.
+    private var terminalFiles = TerminalFiles()
+
+    /// The function that makes a file for the output of a terminal. It is not
+    /// session state, so it has no effect on the equality of two engines.
+    private struct TerminalFiles: Hashable, Sendable {
+        var make: (@Sendable (TerminalId) throws -> URL)?
+
+        static func == (left: TerminalFiles, right: TerminalFiles) -> Bool { true }
+
+        func hash(into hasher: inout Hasher) {}
+    }
+
+    /// Creates an engine with an empty transcript and no session state. The
+    /// engine keeps the output of the terminals in memory.
     public init() {}
+
+    /// Creates an engine with an empty transcript and no session state, that
+    /// keeps the output of the terminals in files.
+    ///
+    /// The host owns the folder of the files, and removes it with the session.
+    /// The engine deletes a file when no copy of the engine or of its entries
+    /// uses it. A crash can leave files, and the host removes them with the
+    /// folder.
+    ///
+    /// A host that links FoundationModelsExtras uses its function for a
+    /// private output file:
+    ///
+    /// ```swift
+    /// SessionMergeEngine(terminalOutputFile: { _ in
+    ///     try ToolOutputFile.create(in: folder, named: "terminal").url
+    /// })
+    /// ```
+    ///
+    /// - Parameter terminalOutputFile: Makes a new empty file for the output
+    ///   of a terminal, and gives its URL. The engine calls it again for the
+    ///   same terminal, for example for a snapshot, and each call must give
+    ///   another file. `nil` keeps the output in memory. An error is visible
+    ///   in ``AccumulatedTerminal/outputFailure``.
+    public init(terminalOutputFile: (@Sendable (TerminalId) throws -> URL)?) {
+        terminalFiles.make = terminalOutputFile
+    }
 
     /// Creates an engine that holds the history that `updates` give.
     ///
     /// The engine applies each update with ``apply(_:)``, in order. An agent
     /// uses it to make the history of a session from its recorded updates.
     ///
-    /// - Parameter updates: The session updates to merge, in order.
-    public init(replaying updates: some Sequence<SessionUpdate>) {
-        self.init()
+    /// - Parameters:
+    ///   - updates: The session updates to merge, in order.
+    ///   - terminalOutputFile: Makes a new empty file for the output of a
+    ///     terminal, as for ``init(terminalOutputFile:)``. `nil` keeps the
+    ///     output in memory.
+    public init(
+        replaying updates: some Sequence<SessionUpdate>,
+        terminalOutputFile: (@Sendable (TerminalId) throws -> URL)? = nil
+    ) {
+        self.init(terminalOutputFile: terminalOutputFile)
         for update in updates {
             apply(update)
         }
@@ -222,9 +269,10 @@ public struct SessionMergeEngine: Hashable, Sendable {
     ///
     /// A client that resumes a session that is already open calls this
     /// before the replay starts. If it does not, replayed chunks append to
-    /// the messages that the engine has already.
+    /// the messages that the engine has already. The engine keeps its source
+    /// of files for the terminal output.
     public mutating func reset() {
-        self = SessionMergeEngine()
+        self = SessionMergeEngine(terminalOutputFile: terminalFiles.make)
     }
 
     /// Marks every child session now known as history.
@@ -285,14 +333,35 @@ public struct SessionMergeEngine: Hashable, Sendable {
         indexByID[id].map { entries[$0] }
     }
 
-    /// The transcript as session updates, one update for each entry, in the
-    /// order of the transcript.
+    /// The transcript as session updates, in the order of the transcript.
+    ///
+    /// Each entry gives one update, but a terminal whose output arrived in
+    /// more than one chunk gives more: a `terminal_update` with the fields and
+    /// the first chunk as the output snapshot, then one
+    /// `terminal_output_chunk` for each later chunk, then a `terminal_update`
+    /// with the exit status when there is one. The updates of one entry are
+    /// together.
     ///
     /// When an engine with no entries applies these updates, it gets the
     /// same entries with the same identifiers. An agent sends them on
     /// `session/resume`.
+    ///
+    /// When the output of a terminal cannot be read, for example because its
+    /// file is missing, the updates have a line of text in its place that
+    /// tells so. To store the transcript, use ``storableTranscriptUpdates()``,
+    /// so that this line does not replace a good stored output.
     public var transcriptUpdates: [SessionUpdate] {
-        entries.map(\.replayUpdate)
+        entries.flatMap { $0.replayUpdates(outputPieces: \.outputPieces) }
+    }
+
+    /// The same updates as ``transcriptUpdates``, for a caller that stores
+    /// them.
+    ///
+    /// - Returns: The updates.
+    /// - Throws: `POSIXError` when the output of a terminal cannot be read.
+    ///   The code is `ENOENT` when its file is missing.
+    public func storableTranscriptUpdates() throws -> [SessionUpdate] {
+        try entries.flatMap { try $0.replayUpdates { try $0.readOutputPieces() } }
     }
 
     /// The session state as session updates: one update for each state field
@@ -404,9 +473,12 @@ public struct SessionMergeEngine: Hashable, Sendable {
     ///   - change: Changes the terminal.
     /// - Returns: What changed.
     private mutating func updateTerminal(_ terminalId: TerminalId, change: (inout AccumulatedTerminal) -> Void) -> Change {
-        upsert(
+        let makeFile = terminalFiles.make.map { make in
+            { @Sendable () throws -> URL in try make(terminalId) }
+        }
+        return upsert(
             .terminal(terminalId),
-            initial: AccumulatedTerminal(),
+            initial: AccumulatedTerminal(makeOutputFile: makeFile),
             extract: \.terminal,
             embed: { .terminal(terminalId, $0) },
             change: change

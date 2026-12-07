@@ -373,7 +373,7 @@ enum SessionMergeEngineFixtures {
             )
         )
         let afterChunk = try Fixtures.terminal(Fixtures.terminalId, in: engine)
-        #expect(afterChunk.output == Data("stale\n".utf8))
+        #expect(try afterChunk.output.data() == Data("stale\n".utf8))
 
         let snapshot = Data("fresh\n".utf8)
         engine.apply(
@@ -384,7 +384,7 @@ enum SessionMergeEngineFixtures {
                 )
             )
         )
-        #expect(try Fixtures.terminal(Fixtures.terminalId, in: engine).output == snapshot)
+        #expect(try Fixtures.terminal(Fixtures.terminalId, in: engine).output.data() == snapshot)
     }
 
     @Test func terminalUpdateFieldsFoldWithThePatchRules() throws {
@@ -428,7 +428,7 @@ enum SessionMergeEngineFixtures {
         var engine = SessionMergeEngine()
         engine.apply(Fixtures.terminalChunk(base64: first.base64EncodedString()))
         engine.apply(Fixtures.terminalChunk(base64: second.base64EncodedString()))
-        #expect(try Fixtures.terminal(Fixtures.terminalId, in: engine).output == first + second)
+        #expect(try Fixtures.terminal(Fixtures.terminalId, in: engine).output.data() == first + second)
     }
 
     @Test func aTerminalUpdateCanClearAFieldAndReplaceTheOutputTogether() throws {
@@ -440,7 +440,7 @@ enum SessionMergeEngineFixtures {
         engine.apply(Fixtures.terminalSnapshot(base64: snapshot.base64EncodedString(), command: .cleared))
         let terminal = try Fixtures.terminal(Fixtures.terminalId, in: engine)
         #expect(terminal.command == .cleared)
-        #expect(terminal.output == snapshot)
+        #expect(try terminal.output.data() == snapshot)
     }
 
     @Test func aTerminalSnapshotThatIsNotBase64IsDropped() throws {
@@ -448,7 +448,7 @@ enum SessionMergeEngineFixtures {
         var engine = SessionMergeEngine()
         engine.apply(Fixtures.terminalChunk(base64: kept.base64EncodedString()))
         engine.apply(Fixtures.terminalSnapshot(base64: Self.invalidBase64))
-        #expect(try Fixtures.terminal(Fixtures.terminalId, in: engine).output == kept)
+        #expect(try Fixtures.terminal(Fixtures.terminalId, in: engine).output.data() == kept)
     }
 
     @Test func aTerminalChunkThatIsNotBase64IsDropped() throws {
@@ -456,7 +456,7 @@ enum SessionMergeEngineFixtures {
         var engine = SessionMergeEngine()
         engine.apply(Fixtures.terminalChunk(base64: kept.base64EncodedString()))
         engine.apply(Fixtures.terminalChunk(base64: Self.invalidBase64))
-        #expect(try Fixtures.terminal(Fixtures.terminalId, in: engine).output == kept)
+        #expect(try Fixtures.terminal(Fixtures.terminalId, in: engine).output.data() == kept)
     }
 
     @Test func outputThatIsNotBase64IsCountedUntilAGoodSnapshot() throws {

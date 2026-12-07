@@ -288,7 +288,7 @@ import Testing
         #expect(displayed.terminalId == Self.terminalId)
 
         let terminal = try #require(engine.entry(withID: .terminal(Self.terminalId))?.kind.terminal)
-        #expect(terminal.output == Data("total 0\n".utf8))
+        #expect(try terminal.output.data() == Data("total 0\n".utf8))
         #expect(terminal.exitStatus == .value(TerminalExitStatus(exitCode: 0)))
 
         await agentConn.close()

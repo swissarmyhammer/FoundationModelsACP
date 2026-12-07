@@ -112,13 +112,34 @@ public enum NDJSONFrame: Sendable {
     /// A line that decoded to a JSON value.
     case message(JSONValue)
 
-    /// A non-blank line that failed to decode as JSON, carrying a bounded
-    /// preview for diagnostics.
+    /// A non-blank line that failed to decode as JSON, carrying an excerpt
+    /// for diagnostics: the full line when it is short, else its start, a
+    /// mark of the cut, and the number of bytes of the line.
     case malformed(String)
 }
 
 /// Newline-delimited JSON codec for the ACP wire (spec §5).
 public enum NDJSONCodec {
+    /// The number of bytes of a line that is not JSON that the log shows.
+    ///
+    /// This is the size of a log excerpt, and the number has no measurement.
+    /// A full line can be very large and can contain private text. An excerpt
+    /// that is cut says so.
+    static let excerptLength = 256
+
+    /// The excerpt of a line that is not JSON.
+    ///
+    /// - Parameter line: The line.
+    /// - Returns: The line when it is short, else its start, a mark of the
+    ///   cut, and the number of bytes of the line.
+    private static func excerpt(of line: Data) -> String {
+        guard line.count > excerptLength else {
+            return String(decoding: line, as: UTF8.self)
+        }
+        let start = String(decoding: line.prefix(excerptLength), as: UTF8.self)
+        return "\(start)… (the first \(excerptLength) of \(line.count) bytes)"
+    }
+
     /// Decodes one framed line into a frame.
     ///
     /// - Parameters:
@@ -140,7 +161,7 @@ public enum NDJSONCodec {
             // escaped slash some peers emit in method names (`session\/update`).
             return .message(try JSONDecoder().decode(JSONValue.self, from: payload))
         } catch {
-            let preview = String(decoding: payload.prefix(256), as: UTF8.self)
+            let preview = excerpt(of: payload)
             logger.log("NDJSONCodec: malformed line \(preview.debugDescription): \(error)")
             return .malformed(preview)
         }

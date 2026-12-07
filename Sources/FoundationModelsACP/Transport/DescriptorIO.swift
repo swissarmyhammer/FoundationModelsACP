@@ -43,8 +43,8 @@ func fullWrite(_ descriptor: Int32, _ data: Data) throws {
 /// executor thread, so a stalled descriptor never starves Swift concurrency.
 /// The stream finishes at EOF and throws `DescriptorError.readFailed` on error.
 enum ByteReader {
-    /// The read buffer size, large enough to drain a typical pipe burst in one
-    /// syscall.
+    /// The most bytes that one read takes: 64 KiB. This is the size of one
+    /// read. It cuts nothing: the next read takes the bytes that follow.
     private static let bufferSize = 64 * 1024
 
     /// Starts reading `descriptor` and returns its byte stream.

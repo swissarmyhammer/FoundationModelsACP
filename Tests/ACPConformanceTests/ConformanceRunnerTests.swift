@@ -6,10 +6,12 @@ import Testing
 
 /// The runner against the real `acp-test-agent`: the agent must pass.
 @Suite struct ConformanceRunnerTests {
-    private func configuration(_ arguments: [String], script: ConformanceScript? = nil) -> ConformanceConfiguration {
+    private func configuration(
+        _ arguments: [String], script: ConformanceScript? = nil, quiet: Duration? = nil
+    ) -> ConformanceConfiguration {
         ConformanceConfiguration(
             executable: ConformanceTestSupport.helperAgentURL, arguments: arguments, script: script,
-            timeout: .seconds(20), quiet: .milliseconds(600))
+            quiet: quiet)
     }
 
     @Test func theConformantTestAgentPassesEveryCheck() async {
@@ -43,8 +45,22 @@ import Testing
     }
 
     @Test func thePlainTestAgentFailsTheTurnStateCheck() async {
-        // The plain test agent sends no state update.
-        let report = await ConformanceRunner.run(configuration([]))
+        // The plain test agent sends no state update, so only the quiet time ends its turn.
+        let report = await ConformanceRunner.run(configuration([], quiet: .milliseconds(600)))
+        #expect(report.results.first { $0.check == .turnStates }?.outcome == .fail)
+    }
+
+    @Test func anAgentThatEndsInATurnEndsTheWaitWithNoTimeLimit() async {
+        // The agent answers initialize, session/new and session/prompt, sends no state update, and ends.
+        let agent = #"""
+            answer() { read -r line; printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$1" "$2"; }
+            answer 1 '{"protocolVersion":2,"info":{"name":"short","version":"1"},"capabilities":{}}'
+            answer 2 '{"sessionId":"s"}'
+            answer 3 '{"messageId":"m"}'
+            """#
+        let report = await ConformanceRunner.run(
+            ConformanceConfiguration(executable: URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", agent]))
+        #expect(report.results.first { $0.check == .turnResponse }?.outcome == .pass, "\(report.text)")
         #expect(report.results.first { $0.check == .turnStates }?.outcome == .fail)
     }
 
