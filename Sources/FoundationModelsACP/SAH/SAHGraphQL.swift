@@ -31,6 +31,11 @@ extension SAH {
         ///
         /// The schema of this endpoint is the one composed schema, and its
         /// ``Endpoint/groups`` give the scope of each root field.
+        ///
+        /// An agent must not list the endpoint `sah` before each client of the
+        /// agent uses a version of this package that decodes `groups`. An old
+        /// client requires `scope` in each entry, and an entry with no scope
+        /// makes it lose all the endpoints of the list.
         public static let oneEndpointName = "sah"
 
         /// The method names of the tunnel.
@@ -98,6 +103,9 @@ extension SAH.GraphQL {
     /// `{"name": "skills", "scope": "sessionFolder", "owner": "FoundationModelsSkills", "version": "3"}`.
     public struct Group: Codable, Hashable, Sendable {
         /// The root field of the group, for example `skills`.
+        ///
+        /// The name must not contain `,` or `:`. See
+        /// ``isValidVersionText(_:)``.
         public var name: String
 
         /// The scope of the group. A call to a group with the scope
@@ -113,6 +121,10 @@ extension SAH.GraphQL {
 
         /// The version of the schema of the group, for example `3`. The value
         /// is opaque text.
+        ///
+        /// The version must not contain `,` or `:`. These characters separate
+        /// the parts of ``Endpoint/version``, and a version with them makes
+        /// that text ambiguous. See ``isValidVersionText(_:)``.
         public var version: String
 
         /// Makes a group entry.
@@ -128,6 +140,18 @@ extension SAH.GraphQL {
             self.owner = owner
             self.version = version
         }
+
+        /// Tells if a text can be a part of the version text of an endpoint
+        /// with groups.
+        ///
+        /// A ``name`` and a ``version`` of a group must obey this rule. The
+        /// decode does not check it.
+        ///
+        /// - Parameter text: A group name or a group version.
+        /// - Returns: `true` when the text contains no `,` and no `:`.
+        public static func isValidVersionText(_ text: String) -> Bool {
+            !text.contains(",") && !text.contains(":")
+        }
     }
 
     /// One named GraphQL endpoint of the server.
@@ -138,8 +162,27 @@ extension SAH.GraphQL {
     /// - An endpoint with groups: ``groups`` is set, and ``scope`` is `nil`.
     ///   The one endpoint of the host, `sah`, has this form.
     ///
+    /// An entry must have exactly one of the two forms. The decode does not
+    /// check this rule, because a decode error drops the full list of
+    /// endpoints. A client reads ``form`` to find the form of an entry.
+    ///
     /// A `nil` value is not on the wire: the key is absent.
     public struct Endpoint: Codable, Hashable, Sendable {
+        /// The form of an endpoint entry.
+        public enum Form: Hashable, Sendable {
+            /// An endpoint with one scope: the entry has a scope and no
+            /// groups.
+            case scoped(Scope)
+
+            /// An endpoint with groups: the entry has groups and no scope.
+            case grouped([Group])
+
+            /// The entry has a scope and groups, or it has neither.
+            ///
+            /// A client leaves out an entry with this form, and logs it.
+            case invalid
+        }
+
         /// The name of the endpoint, for example `kanban`, or `sah` for the
         /// one endpoint. A call names the endpoint with it.
         public var name: String
@@ -147,9 +190,11 @@ extension SAH.GraphQL {
         /// The version of the schema of the endpoint, for example `1`. The
         /// value is opaque text.
         ///
-        /// For an endpoint with ``groups``, the version is the versions of the
-        /// groups, sorted by group name, each as `<name>:<version>`, joined
-        /// by `,`. For example: `agents:3,kanban:2,profiles:1`. A client that
+        /// For an endpoint with ``groups``, the version is made from the
+        /// version of each group. The parts are sorted by group name, each
+        /// part is `<name>:<version>`, and `,` joins the parts. For example:
+        /// `agents:3,kanban:2,profiles:1`. A group name or a group version
+        /// must not contain `,` or `:`. A client that
         /// compares the full text sees each change of a group. A client that
         /// needs the version of one group reads ``Group/version``.
         /// ``composedVersion(of:)`` makes this text.
@@ -168,7 +213,27 @@ extension SAH.GraphQL {
         ///
         /// The host gives the groups in ascending order of ``Group/name``.
         /// This type does not sort them.
+        ///
+        /// An agent must not list the endpoint `sah` before each client of the
+        /// agent uses a version of this package that decodes `groups`. An old
+        /// client requires `scope` in each entry, and an entry with no scope
+        /// makes it lose all the endpoints of the list.
         public var groups: [Group]?
+
+        /// The form of the entry, from ``scope`` and ``groups``.
+        ///
+        /// A client leaves out an entry with the form ``Form/invalid``, and
+        /// logs it.
+        public var form: Form {
+            switch (scope, groups) {
+            case (let scope?, nil):
+                .scoped(scope)
+            case (nil, let groups?):
+                .grouped(groups)
+            default:
+                .invalid
+            }
+        }
 
         /// Makes an endpoint entry with one scope.
         ///
@@ -203,15 +268,24 @@ extension SAH.GraphQL {
 
         /// Makes the version text of an endpoint with groups.
         ///
-        /// The function sorts the groups by ``Group/name``, writes each as
-        /// `<name>:<version>`, and joins them with `,`. For no groups, the
-        /// text is empty.
+        /// The function sorts the groups by ``Group/name``, then by
+        /// ``Group/version`` for groups with the same name. It writes each
+        /// group as `<name>:<version>`, and joins them with `,`. For no
+        /// groups, the text is empty.
+        ///
+        /// Each name and each version must obey
+        /// ``Group/isValidVersionText(_:)``. A debug build stops on an
+        /// assertion when a group does not obey the rule.
         ///
         /// - Parameter groups: The groups of the endpoint, in any order.
         /// - Returns: The version text, for example `agents:3,kanban:2,profiles:1`.
         public static func composedVersion(of groups: [Group]) -> String {
-            groups
-                .sorted { $0.name < $1.name }
+            assert(
+                groups.allSatisfy { Group.isValidVersionText($0.name) && Group.isValidVersionText($0.version) },
+                "A group name or a group version contains ',' or ':'."
+            )
+            return groups
+                .sorted { ($0.name, $0.version) < ($1.name, $1.version) }
                 .map { "\($0.name):\($0.version)" }
                 .joined(separator: ",")
         }
@@ -280,8 +354,9 @@ extension SAH.GraphQL {
     public struct ExecuteRequest: Codable, Hashable, Sendable {
         /// The name of the endpoint that runs the operation, or `nil`.
         ///
-        /// nil runs the document on the one endpoint of the host. A `nil`
-        /// value is not on the wire: the key is absent.
+        /// A `nil` value runs the document on the one endpoint of the host. A
+        /// `nil` value is not on the wire: the key is absent. A JSON `null`
+        /// decodes to `nil`, and it encodes again with no key.
         public var endpoint: String?
 
         /// The session of the call, or `nil`.
@@ -386,8 +461,9 @@ extension SAH.GraphQL {
 
         /// The name of the endpoint that runs the subscription, or `nil`.
         ///
-        /// nil runs the document on the one endpoint of the host. A `nil`
-        /// value is not on the wire: the key is absent.
+        /// A `nil` value runs the document on the one endpoint of the host. A
+        /// `nil` value is not on the wire: the key is absent. A JSON `null`
+        /// decodes to `nil`, and it encodes again with no key.
         public var endpoint: String?
 
         /// The session of the call, or `nil`.
