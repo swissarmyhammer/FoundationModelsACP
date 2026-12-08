@@ -104,8 +104,9 @@ extension SAH.GraphQL {
     public struct Group: Codable, Hashable, Sendable {
         /// The root field of the group, for example `skills`.
         ///
-        /// The name must not contain `,` or `:`. See
-        /// ``isValidVersionPart(_:)``.
+        /// The name must not contain `,` or `:`. These characters separate
+        /// the parts of ``Endpoint/version``. A GraphQL name can never contain
+        /// them, so a valid root field name obeys this rule.
         public var name: String
 
         /// The scope of the group. A call to a group with the scope
@@ -124,7 +125,7 @@ extension SAH.GraphQL {
         ///
         /// The version must not contain `,` or `:`. These characters separate
         /// the parts of ``Endpoint/version``, and a version with them makes
-        /// that text ambiguous. See ``isValidVersionPart(_:)``.
+        /// that text ambiguous. The decode does not check this rule.
         public var version: String
 
         /// Makes a group entry.
@@ -139,20 +140,6 @@ extension SAH.GraphQL {
             self.scope = scope
             self.owner = owner
             self.version = version
-        }
-
-        /// Tells if a text can be a part of the version text of an endpoint
-        /// with groups.
-        ///
-        /// A ``name`` and a ``version`` of a group must obey this rule. The
-        /// decode does not check it. An empty text is a valid version part. A
-        /// GraphQL name can never contain `,` or `:`, so a valid root field
-        /// name always obeys the rule.
-        ///
-        /// - Parameter text: A group name or a group version.
-        /// - Returns: `true` when the text contains no `,` and no `:`.
-        public static func isValidVersionPart(_ text: String) -> Bool {
-            !text.contains(",") && !text.contains(":")
         }
     }
 
@@ -198,13 +185,18 @@ extension SAH.GraphQL {
         /// value is opaque text.
         ///
         /// For an endpoint with ``groups``, the version is made from the
-        /// version of each group. The parts are sorted by group name, each
+        /// version of each group. The groups are sorted by ``Group/name``,
+        /// then by ``Group/version`` for groups with the same name. Each
         /// part is `<name>:<version>`, and `,` joins the parts. For example:
         /// `agents:3,kanban:2,profiles:1`. A group name or a group version
-        /// must not contain `,` or `:`. A client that compares the full text
-        /// sees each change of a group. A client that needs the version of
-        /// one group reads ``Group/version``.
-        /// ``composedVersion(of:)`` makes this text.
+        /// must not contain `,` or `:`.
+        ///
+        /// The host makes this text with
+        /// `GraphQLCatalogGroup.composedVersion(of:)` of the package
+        /// FoundationModelsExtras. This package does not make or parse the
+        /// text: the value is plain text on the wire. A client that compares
+        /// the full text sees each change of a group. A client that needs the
+        /// version of one group reads ``Group/version``.
         public var version: String
 
         /// The scope of the endpoint, or `nil` for an endpoint with
@@ -272,33 +264,6 @@ extension SAH.GraphQL {
             self.scope = nil
             self.schema = schema
             self.groups = groups
-        }
-
-        /// Makes the version text of an endpoint with groups.
-        ///
-        /// The function sorts the groups by ``Group/name``, then by
-        /// ``Group/version`` for groups with the same name. It writes each
-        /// group as `<name>:<version>`, and joins them with `,`. For no
-        /// groups, the text is empty.
-        ///
-        /// Each name and each version must obey
-        /// ``Group/isValidVersionPart(_:)``. A debug build stops on an
-        /// assertion when a group does not obey the rule. A release build
-        /// does not check the rule, and the text can then be ambiguous.
-        /// Check each name and version of groups from the wire with
-        /// ``Group/isValidVersionPart(_:)`` before you call this function.
-        ///
-        /// - Parameter groups: The groups of the endpoint, in any order.
-        /// - Returns: The version text, for example `agents:3,kanban:2,profiles:1`.
-        public static func composedVersion(of groups: [Group]) -> String {
-            assert(
-                groups.allSatisfy { Group.isValidVersionPart($0.name) && Group.isValidVersionPart($0.version) },
-                "A group name or a group version contains ',' or ':'."
-            )
-            return groups
-                .sorted { ($0.name, $0.version) < ($1.name, $1.version) }
-                .map { "\($0.name):\($0.version)" }
-                .joined(separator: ",")
         }
     }
 

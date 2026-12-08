@@ -156,24 +156,6 @@ struct SAHWireTests {
         }
     }
 
-    @Test("a group name or a group version with a comma or a colon is not a valid version part")
-    func versionTextRule() {
-        #expect(SAH.GraphQL.Group.isValidVersionPart("3"))
-        #expect(SAH.GraphQL.Group.isValidVersionPart("1.2-beta"))
-        #expect(SAH.GraphQL.Group.isValidVersionPart(""))
-        #expect(!SAH.GraphQL.Group.isValidVersionPart("1,b"))
-        #expect(!SAH.GraphQL.Group.isValidVersionPart("a:1"))
-        #expect(!SAH.GraphQL.Group.isValidVersionPart("1,b:2"))
-    }
-
-    @Test("the composed version sorts groups with the same name by version")
-    func composedVersionTie() {
-        let second = SAH.GraphQL.Group(name: "kanban", scope: .server, owner: "K", version: "2")
-        let first = SAH.GraphQL.Group(name: "kanban", scope: .server, owner: "K", version: "1")
-        #expect(SAH.GraphQL.Endpoint.composedVersion(of: [second, first]) == "kanban:1,kanban:2")
-        #expect(SAH.GraphQL.Endpoint.composedVersion(of: [first, second]) == "kanban:1,kanban:2")
-    }
-
     @Test("the form of an endpoint comes from its scope and its groups")
     func endpointForm() throws {
         let scoped = try WireRoundTrip.expectLossless(
@@ -252,16 +234,21 @@ struct SAHWireTests {
         #expect(try sah.inject(into: nil) == meta)
     }
 
-    @Test("the composed version sorts the groups by name and joins name:version with commas")
-    func composedVersion() {
-        let groups = [
-            SAH.GraphQL.Group(name: "profiles", scope: .server, owner: "P", version: "1"),
-            SAH.GraphQL.Group(name: "agents", scope: .server, owner: "A", version: "3"),
-            SAH.GraphQL.Group(name: "kanban", scope: .sessionFolder, owner: "K", version: "2"),
-        ]
-        #expect(SAH.GraphQL.Endpoint.composedVersion(of: groups) == "agents:3,kanban:2,profiles:1")
-        #expect(SAH.GraphQL.Endpoint.composedVersion(of: [groups[0]]) == "profiles:1")
-        #expect(SAH.GraphQL.Endpoint.composedVersion(of: []) == "")
+    @Test("the version of an endpoint with groups decodes as plain text")
+    func composedVersionIsPlainText() throws {
+        let endpoint = try WireRoundTrip.expectLossless(
+            SAH.GraphQL.Endpoint.self,
+            """
+            {"name": "sah", "version": "agents:3,kanban:2,profiles:1", "schema": "",
+             "groups": [
+               {"name": "agents", "scope": "server", "owner": "A", "version": "3"},
+               {"name": "kanban", "scope": "sessionFolder", "owner": "K", "version": "2"},
+               {"name": "profiles", "scope": "server", "owner": "P", "version": "1"}
+             ]}
+            """
+        )
+        #expect(endpoint.version == "agents:3,kanban:2,profiles:1")
+        #expect(endpoint.groups?.map(\.version) == ["3", "2", "1"])
     }
 
     @Test("an endpoint with groups has no scope key")
@@ -283,7 +270,7 @@ struct SAHWireTests {
         ]
         let made = SAH.GraphQL.Endpoint(
             name: SAH.GraphQL.oneEndpointName,
-            version: SAH.GraphQL.Endpoint.composedVersion(of: groups),
+            version: "kanban:2,skills:3",
             schema: "type Query { kanban: Kanban skills: Skills }",
             groups: groups
         )
