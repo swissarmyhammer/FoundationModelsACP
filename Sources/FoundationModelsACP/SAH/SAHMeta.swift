@@ -16,6 +16,8 @@ extension SAH {
     /// endpoints (for example `kanban`), and these come only after
     /// `session/new`. For the live list, send `_sah/graphql/endpoints`.
     ///
+    /// An agent with the session Trash adds `"trash": true` (``trash``).
+    ///
     /// A client that finds no valid object knows that the agent has no SAH
     /// extensions.
     public struct InitializeMeta: Codable, Hashable, Sendable {
@@ -28,14 +30,44 @@ extension SAH {
         /// session add, so it can be longer than this list.
         public var graphql: [GraphQL.Endpoint]
 
+        /// The flag of the session Trash: `_meta.sah.trash`. It is `true`
+        /// when the agent serves the `_sah/session/*` methods of
+        /// ``SAH/Trash``. It is `nil` when the member is absent, JSON `null`,
+        /// or a value that is not a Boolean. Such a value does not make the
+        /// SAH object invalid. `nil` and `false` both show that the agent has
+        /// no Trash.
+        public var trash: Bool?
+
         /// Makes the SAH object.
         ///
         /// - Parameters:
         ///   - version: The version of the SAH extensions.
         ///   - graphql: The GraphQL endpoints.
-        public init(version: Int = SAH.version, graphql: [GraphQL.Endpoint]) {
+        ///   - trash: The flag of the session Trash, or `nil` for no
+        ///     member.
+        public init(version: Int = SAH.version, graphql: [GraphQL.Endpoint], trash: Bool? = nil) {
             self.version = version
             self.graphql = graphql
+            self.trash = trash
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case version
+            case graphql
+            case trash
+        }
+
+        /// Decodes the SAH object. A `trash` member that is not a Boolean
+        /// gives `nil`, and does not make the object invalid.
+        ///
+        /// - Parameter decoder: The decoder positioned at the object.
+        /// - Throws: `DecodingError` when `version` or `graphql` is absent or
+        ///   is not valid.
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            version = try container.decode(Int.self, forKey: .version)
+            graphql = try container.decode([GraphQL.Endpoint].self, forKey: .graphql)
+            trash = container.forgivingDecodeIfPresent(Bool.self, forKey: .trash)
         }
 
         /// Reads the SAH object from the `_meta` value of an `initialize`

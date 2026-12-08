@@ -9,16 +9,36 @@ import Foundation
 ///
 /// - The GraphQL tunnel, in ``SAH/GraphQL``: the `_sah/graphql/*` messages and
 ///   the endpoint list.
+/// - The session Trash, in ``SAH/Trash``: the `_sah/session/*` messages and
+///   their errors. With the Trash, the ACP `session/delete` moves a session to
+///   the Trash, and only `_sah/session/emptyTrash` deletes it for ever.
 /// - The `_meta` payloads: ``SAH/InitializeMeta`` under `_meta.sah` of the
 ///   `initialize` response, ``SAH/SessionMessage`` under `_meta.sah.message`,
 ///   ``SAH/AgentRun`` under `_meta.sah.agentRun`, ``SAH/RestoreFailure`` under
-///   `_meta.sah.restoreFailure`, ``SAH/ForkCut`` under `_meta.sah.forkCut`, and
-///   ``SAH/RuleDenial`` under
+///   `_meta.sah.restoreFailure`, ``SAH/ForkCut`` under `_meta.sah.forkCut`,
+///   ``SAH/Trashed`` under `_meta.sah.trashed` of a listed session,
+///   ``SAH/TrashFilter`` under `_meta.sah.trash` of a `session/list` request,
+///   and ``SAH/RuleDenial`` under
 ///   `_meta["sah/ruleDenial"]`.
 ///
-/// The types only carry data. They do not send or receive a message, and they
-/// do not parse GraphQL: a GraphQL document, its variables and its result stay
-/// text and JSON.
+/// The types only carry data. They do not parse GraphQL: a GraphQL document,
+/// its variables and its result stay text and JSON. Only the Trash adds
+/// helpers that send and serve its messages: ``ClientSideConnection``
+/// calls them, and ``ExtensionHandlers`` serves them.
+///
+/// ## Error codes
+///
+/// A SAH method answers an error of its own with a JSON-RPC error code from
+/// -32090 to -32099. These codes are in the JSON-RPC server-error range
+/// (-32000 to -32099), which the ACP schema uses for the errors of ACP. ACP
+/// uses codes at the other end of the range (-32000, -32002, -32022), so a
+/// new ACP code does not clash with a SAH code. The `data.code` member of a
+/// SAH error gives the name of the error. The codes in use:
+///
+/// | Code | Name | Error |
+/// |---|---|---|
+/// | -32090 | `NOT_TRASHED` | ``SAH/Trash/EmptyTrashError/notTrashed(sessionIds:)`` |
+/// | -32091 | `LIVE_SESSION` | ``SAH/Trash/EmptyTrashError/liveSession(sessionIds:)`` |
 public enum SAH {
     /// The `_meta` member name of the SAH object: `_meta.sah`.
     public static let metaKey = "sah"

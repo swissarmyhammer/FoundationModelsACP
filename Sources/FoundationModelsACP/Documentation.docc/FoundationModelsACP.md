@@ -34,6 +34,18 @@ connection over a transport, a merge engine that builds session state from
 - ``SessionForkCapabilities``
 - ``SAH/ForkCut``
 
+### Session Trash
+
+- ``SAH/Trash``
+- ``SAH/Trash/EmptyTrashError``
+- ``SAH/Trashed``
+- ``SAH/TrashFilter``
+- ``SAH/InitializeMeta/trash``
+- ``ExtensionHandlers/registerTrash(trash:putBack:emptyTrash:)``
+- ``ClientSideConnection/trashSession(_:)``
+- ``ClientSideConnection/putBackSession(_:)``
+- ``ClientSideConnection/emptyTrash(_:)``
+
 ### Terminal output
 
 - ``AccumulatedTerminal``

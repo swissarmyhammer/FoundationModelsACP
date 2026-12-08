@@ -7,8 +7,9 @@
 /// add is a message for each predefined code.
 ///
 /// Thrown by a request call when the peer answers with an error, and thrown
-/// *by* a request handler to send a specific error response; any other thrown
-/// error is reported as `internalError`.
+/// *by* a request handler to send a specific error response; a
+/// ``RequestErrorConvertible`` sends its ``RequestErrorConvertible/requestError``,
+/// and any other thrown error is reported as `internalError`.
 ///
 /// Structured details go in `data`. Never encode them into `message`: the
 /// message is a short human-readable sentence, and a peer that has to parse it
@@ -16,6 +17,19 @@
 public typealias RequestError = ACPError
 
 extension ACPError: Error {}
+
+/// An error that a request handler can throw in place of a ``RequestError``.
+///
+/// The connection answers a request whose handler throws this error with the
+/// ``requestError`` of the error. Without this conformance, the connection
+/// answers each error that is not a ``RequestError`` with `internalError`.
+/// For example, ``SAH/Trash/EmptyTrashError`` conforms, so that a handler of
+/// `_sah/session/emptyTrash` throws the typed error and the client gets its
+/// code.
+public protocol RequestErrorConvertible: Error {
+    /// The JSON-RPC error that the connection sends for this error.
+    var requestError: RequestError { get }
+}
 
 extension RequestError {
     /// Invalid JSON was received (`-32700`).

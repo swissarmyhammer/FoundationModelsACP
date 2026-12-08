@@ -66,7 +66,8 @@ public struct ExtensionHandlers: Sendable {
     ///   - paramsType: The type that the params decode to. Use ``JSONValue``
     ///     for raw params.
     ///   - handler: Serves one call, and gives the result. Throw a
-    ///     ``RequestError`` to answer with that JSON-RPC error.
+    ///     ``RequestError`` or a ``RequestErrorConvertible`` to answer with
+    ///     that JSON-RPC error.
     public mutating func registerMethod<Params: Decodable & SendableMetatype, Result: Encodable & SendableMetatype>(
         _ method: String,
         params paramsType: Params.Type,

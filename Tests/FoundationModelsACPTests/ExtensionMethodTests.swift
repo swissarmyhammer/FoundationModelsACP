@@ -54,7 +54,8 @@ private func recordingHandlers(
 }
 
 /// An agent connection and a client connection over one in-memory transport.
-private struct ExtensionPeers {
+/// The extension suites and the SAH Trash connection suite share it.
+struct ExtensionPeers {
     /// The agent side.
     let agent: AgentSideConnection
 

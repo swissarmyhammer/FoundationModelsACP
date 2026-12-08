@@ -338,8 +338,9 @@ public enum ConnectionError: Error, Hashable, Sendable {
 /// close reason to each task that waits for it.
 public actor Connection {
     /// Handles one inbound request; the returned value becomes the response's
-    /// `result`. Throw a `RequestError` to answer with a specific JSON-RPC
-    /// error; any other thrown error answers `-32603` internal error.
+    /// `result`. Throw a `RequestError`, or a `RequestErrorConvertible`, to
+    /// answer with a specific JSON-RPC error; any other thrown error answers
+    /// `-32603` internal error.
     public typealias RequestHandler =
         @Sendable (_ method: String, _ params: JSONValue?) async throws -> JSONValue
 
@@ -1159,6 +1160,8 @@ public actor Connection {
             return .failure(.requestCancelled)
         } catch let error as RequestError {
             return .failure(error)
+        } catch let error as any RequestErrorConvertible {
+            return .failure(error.requestError)
         } catch {
             return .failure(.internalError(detail: String(describing: error)))
         }
