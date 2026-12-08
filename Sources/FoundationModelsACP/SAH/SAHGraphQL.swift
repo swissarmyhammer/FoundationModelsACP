@@ -105,7 +105,7 @@ extension SAH.GraphQL {
         /// The root field of the group, for example `skills`.
         ///
         /// The name must not contain `,` or `:`. See
-        /// ``isValidVersionText(_:)``.
+        /// ``isValidVersionPart(_:)``.
         public var name: String
 
         /// The scope of the group. A call to a group with the scope
@@ -124,7 +124,7 @@ extension SAH.GraphQL {
         ///
         /// The version must not contain `,` or `:`. These characters separate
         /// the parts of ``Endpoint/version``, and a version with them makes
-        /// that text ambiguous. See ``isValidVersionText(_:)``.
+        /// that text ambiguous. See ``isValidVersionPart(_:)``.
         public var version: String
 
         /// Makes a group entry.
@@ -145,11 +145,13 @@ extension SAH.GraphQL {
         /// with groups.
         ///
         /// A ``name`` and a ``version`` of a group must obey this rule. The
-        /// decode does not check it.
+        /// decode does not check it. An empty text is a valid version part. A
+        /// GraphQL name can never contain `,` or `:`, so a valid root field
+        /// name always obeys the rule.
         ///
         /// - Parameter text: A group name or a group version.
         /// - Returns: `true` when the text contains no `,` and no `:`.
-        public static func isValidVersionText(_ text: String) -> Bool {
+        public static func isValidVersionPart(_ text: String) -> Bool {
             !text.contains(",") && !text.contains(":")
         }
     }
@@ -174,12 +176,17 @@ extension SAH.GraphQL {
             /// groups.
             case scoped(Scope)
 
-            /// An endpoint with groups: the entry has groups and no scope.
+            /// An endpoint with groups: the entry has one or more groups and
+            /// no scope.
             case grouped([Group])
 
-            /// The entry has a scope and groups, or it has neither.
+            /// The entry has a scope and groups, it has neither, or it has an
+            /// empty list of groups.
             ///
-            /// A client leaves out an entry with this form, and logs it.
+            /// An empty list of groups gives an endpoint with no root fields.
+            /// An old client reads an entry with a scope and groups as an
+            /// endpoint with one scope. A host must not send it. A client
+            /// leaves out an entry with this form, and logs it.
             case invalid
         }
 
@@ -194,9 +201,9 @@ extension SAH.GraphQL {
         /// version of each group. The parts are sorted by group name, each
         /// part is `<name>:<version>`, and `,` joins the parts. For example:
         /// `agents:3,kanban:2,profiles:1`. A group name or a group version
-        /// must not contain `,` or `:`. A client that
-        /// compares the full text sees each change of a group. A client that
-        /// needs the version of one group reads ``Group/version``.
+        /// must not contain `,` or `:`. A client that compares the full text
+        /// sees each change of a group. A client that needs the version of
+        /// one group reads ``Group/version``.
         /// ``composedVersion(of:)`` makes this text.
         public var version: String
 
@@ -222,13 +229,14 @@ extension SAH.GraphQL {
 
         /// The form of the entry, from ``scope`` and ``groups``.
         ///
-        /// A client leaves out an entry with the form ``Form/invalid``, and
+        /// An entry with an empty list of groups and no scope has the form
+        /// ``Form/invalid``. A client leaves out an entry with the form ``Form/invalid``, and
         /// logs it.
         public var form: Form {
             switch (scope, groups) {
             case (let scope?, nil):
                 .scoped(scope)
-            case (nil, let groups?):
+            case (nil, let groups?) where !groups.isEmpty:
                 .grouped(groups)
             default:
                 .invalid
@@ -274,14 +282,17 @@ extension SAH.GraphQL {
         /// groups, the text is empty.
         ///
         /// Each name and each version must obey
-        /// ``Group/isValidVersionText(_:)``. A debug build stops on an
-        /// assertion when a group does not obey the rule.
+        /// ``Group/isValidVersionPart(_:)``. A debug build stops on an
+        /// assertion when a group does not obey the rule. A release build
+        /// does not check the rule, and the text can then be ambiguous.
+        /// Check each name and version of groups from the wire with
+        /// ``Group/isValidVersionPart(_:)`` before you call this function.
         ///
         /// - Parameter groups: The groups of the endpoint, in any order.
         /// - Returns: The version text, for example `agents:3,kanban:2,profiles:1`.
         public static func composedVersion(of groups: [Group]) -> String {
             assert(
-                groups.allSatisfy { Group.isValidVersionText($0.name) && Group.isValidVersionText($0.version) },
+                groups.allSatisfy { Group.isValidVersionPart($0.name) && Group.isValidVersionPart($0.version) },
                 "A group name or a group version contains ',' or ':'."
             )
             return groups

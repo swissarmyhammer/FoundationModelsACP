@@ -156,14 +156,14 @@ struct SAHWireTests {
         }
     }
 
-    @Test("a group name or a group version with a comma or a colon is not valid version text")
+    @Test("a group name or a group version with a comma or a colon is not a valid version part")
     func versionTextRule() {
-        #expect(SAH.GraphQL.Group.isValidVersionText("3"))
-        #expect(SAH.GraphQL.Group.isValidVersionText("1.2-beta"))
-        #expect(SAH.GraphQL.Group.isValidVersionText(""))
-        #expect(!SAH.GraphQL.Group.isValidVersionText("1,b"))
-        #expect(!SAH.GraphQL.Group.isValidVersionText("a:1"))
-        #expect(!SAH.GraphQL.Group.isValidVersionText("1,b:2"))
+        #expect(SAH.GraphQL.Group.isValidVersionPart("3"))
+        #expect(SAH.GraphQL.Group.isValidVersionPart("1.2-beta"))
+        #expect(SAH.GraphQL.Group.isValidVersionPart(""))
+        #expect(!SAH.GraphQL.Group.isValidVersionPart("1,b"))
+        #expect(!SAH.GraphQL.Group.isValidVersionPart("a:1"))
+        #expect(!SAH.GraphQL.Group.isValidVersionPart("1,b:2"))
     }
 
     @Test("the composed version sorts groups with the same name by version")
@@ -206,6 +206,13 @@ struct SAHWireTests {
             """
         )
         #expect(both.form == .invalid)
+
+        let empty = try WireRoundTrip.expectLossless(
+            SAH.GraphQL.Endpoint.self,
+            #"{"name": "sah", "version": "", "schema": "", "groups": []}"#
+        )
+        #expect(empty.form == .invalid)
+        #expect(SAH.GraphQL.Endpoint(name: "sah", version: "", schema: "", groups: []).form == .invalid)
     }
 
     @Test("an endpoint list keeps an sah entry next to an old entry")
