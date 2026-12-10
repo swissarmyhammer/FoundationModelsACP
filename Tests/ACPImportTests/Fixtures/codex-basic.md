@@ -30,10 +30,11 @@ Cargo.toml
 <summary>apply_patch: completed (edit)</summary>
 
 ```diff
-*** Begin Patch
-*** Add File: README.md
+diff --git /work/cli/README.md /work/cli/README.md
+--- /dev/null
++++ /work/cli/README.md
+@@ -0,0 +1,1 @@
 +# CLI
-*** End Patch
 ```
 
 Success. Updated the following files:

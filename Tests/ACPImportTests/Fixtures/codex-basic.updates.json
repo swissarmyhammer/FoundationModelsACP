@@ -67,8 +67,8 @@
           }
         ],
         "patch" : {
-          "format" : "apply_patch",
-          "text" : "*** Begin Patch\n*** Add File: README.md\n+# CLI\n*** End Patch\n"
+          "format" : "git_patch",
+          "text" : "diff --git /work/cli/README.md /work/cli/README.md\n--- /dev/null\n+++ /work/cli/README.md\n@@ -0,0 +1,1 @@\n+# CLI\n"
         },
         "type" : "diff"
       }

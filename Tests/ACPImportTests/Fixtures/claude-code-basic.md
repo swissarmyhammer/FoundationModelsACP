@@ -26,8 +26,9 @@ I run the tests.
 <summary>Edit: /work/app/app.swift: completed (edit)</summary>
 
 ```diff
---- a/work/app/app.swift
-+++ b/work/app/app.swift
+diff --git /work/app/app.swift /work/app/app.swift
+--- /work/app/app.swift
++++ /work/app/app.swift
 @@
 -let a = 1
 +let a = 2

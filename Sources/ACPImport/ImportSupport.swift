@@ -159,24 +159,20 @@ enum ImportSupport {
         return updates
     }
 
-    /// A diff of one file, from its old and new text. The patch has the
-    /// old lines with `-` and the new lines with `+`.
+    /// A diff of one file, from its old and new text: one
+    /// ``GitPatchSection`` that modifies the file. Each edit is one hunk
+    /// with a bare `@@` header (the reader knows no line number), the old
+    /// lines with `-` and the new lines with `+`.
     static func diff(path: String, edits: [(old: String, new: String)]) -> ToolCallContent? {
         guard path.hasPrefix("/"), !edits.isEmpty else {
             return nil
         }
-        var lines = ["--- a\(path)", "+++ b\(path)"]
-        for edit in edits {
-            lines.append("@@")
-            lines += edit.old.split(separator: "\n", omittingEmptySubsequences: false).map { "-" + $0 }
-            lines += edit.new.split(separator: "\n", omittingEmptySubsequences: false).map { "+" + $0 }
+        let hunkLines = edits.flatMap { edit in
+            ["@@"]
+                + edit.old.split(separator: "\n", omittingEmptySubsequences: false).map { "-" + $0 }
+                + edit.new.split(separator: "\n", omittingEmptySubsequences: false).map { "+" + $0 }
         }
-        return .diff(
-            Diff(
-                changes: [DiffChange(operation: .modify(DiffPathChange(path: AbsolutePath(rawValue: path))))],
-                patch: DiffPatch(format: .gitPatch, text: lines.joined(separator: "\n") + "\n")
-            )
-        )
+        return GitPatchSection.diff(of: [GitPatchSection(operation: .modify(path), hunkLines: hunkLines)])
     }
 
     /// A plan from its items.
