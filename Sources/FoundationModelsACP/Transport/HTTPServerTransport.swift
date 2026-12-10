@@ -102,9 +102,13 @@ public final class HTTPServerTransport: Sendable {
 
     /// Starts to listen, and waits until the port is ready.
     ///
+    /// When the task is cancelled before the port is ready, the server stops,
+    /// as ``stop()`` does, and the call throws `CancellationError`.
+    ///
     /// - Returns: The port that the server listens on.
-    /// - Throws: An `NWError` when the listener fails, or
-    ///   ``StoppedError`` when ``stop()`` ran first.
+    /// - Throws: An `NWError` when the listener fails, ``StoppedError`` when
+    ///   ``stop()`` ran first, or `CancellationError` when the task is
+    ///   cancelled first.
     public func start() async throws -> NWEndpoint.Port {
         listener.newConnectionHandler = { [weak self] socket in
             self?.accept(socket)
@@ -125,7 +129,12 @@ public final class HTTPServerTransport: Sendable {
                 break
             }
         }
-        return try await ready.wait { listener.start(queue: queue) }
+        return try await withTaskCancellationHandler {
+            try await ready.wait { listener.start(queue: queue) }
+        } onCancel: {
+            ready.resume(with: .failure(CancellationError()))
+            stop()
+        }
     }
 
     /// Stops to listen, and ends each connection and each socket.
@@ -179,32 +188,54 @@ private struct OpenSockets {
     var isStopped = false
 }
 
-/// A continuation that resumes one time, from whichever callback comes
-/// first.
+/// A wait that ends one time, with the result of whichever callback comes
+/// first. A result that comes before the wait is kept for it.
 private final class OneShot<Value: Sendable>: Sendable {
-    /// The waiting continuation, until it resumes.
-    private let continuation = Mutex<CheckedContinuation<Value, any Error>?>(nil)
+    /// The life cycle of the wait.
+    private enum State {
+        /// No result yet. The continuation of the wait, once it waits.
+        case waiting(CheckedContinuation<Value, any Error>?)
 
-    /// Suspends until ``resume(with:)``.
+        /// The first result came.
+        case finished(Result<Value, any Error>)
+    }
+
+    /// The guarded state.
+    private let state = Mutex(State.waiting(nil))
+
+    /// Suspends until ``resume(with:)``. When the first result came before
+    /// this call, the call gives it at once and does not run `start`.
     ///
     /// - Parameter start: Starts the work whose callback resumes the wait.
     /// - Returns: The value of the first ``resume(with:)``.
     /// - Throws: The error of the first ``resume(with:)``.
     func wait(_ start: () -> Void) async throws -> Value {
         try await withCheckedThrowingContinuation { continuation in
-            self.continuation.withLock { $0 = continuation }
-            start()
+            let earlier = state.withLock { state -> Result<Value, any Error>? in
+                guard case .finished(let result) = state else {
+                    state = .waiting(continuation)
+                    return nil
+                }
+                return result
+            }
+            guard let earlier else {
+                start()
+                return
+            }
+            continuation.resume(with: earlier)
         }
     }
 
-    /// Resumes the wait; a later call has no effect.
+    /// Gives the first result to the wait; a later call has no effect.
     ///
     /// - Parameter result: The result of the wait.
     func resume(with result: Result<Value, any Error>) {
-        continuation.withLock { continuation in
-            continuation?.resume(with: result)
-            continuation = nil
+        let waiter = state.withLock { state -> CheckedContinuation<Value, any Error>? in
+            guard case .waiting(let waiter) = state else { return nil }
+            state = .finished(result)
+            return waiter
         }
+        waiter?.resume(with: result)
     }
 }
 
