@@ -67,7 +67,10 @@ enum NestedScenarioRun {
         let transport = try SubprocessTransport(
             executableURL: TransportTestSupport.helperAgentURL, arguments: ["--scenario", "nested-subagents"])
         let (requests, continuation) = AsyncStream.makeStream(of: ObservedAgentRequest.self)
-        let client = await ClientSideConnection(stream: transport) { _ in ElicitedClient(requests: continuation) }
+        let client = await ClientSideConnection(
+            stream: transport,
+            requestTimeLimit: .none
+        ) { _ in ElicitedClient(requests: continuation) }
         var events = client.subscribeToAllSessions().events.makeAsyncIterator()
         do {
             _ = try await client.initialize(handshakeInitializeRequest())

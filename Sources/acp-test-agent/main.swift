@@ -111,7 +111,7 @@ let scenarioNames: Set<String> = {
     let arguments = Array(CommandLine.arguments.dropFirst())
     return Set(arguments.indices.dropLast().filter { arguments[$0] == "--scenario" }.map { arguments[$0 + 1] })
 }()
-let connection = await AgentSideConnection(stream: .stdio, logger: .standardError) { conn in
+let connection = await AgentSideConnection(stream: .stdio, logger: .standardError, requestTimeLimit: .none) { conn in
     TestAgent(
         isConformant: scenarioNames.contains(ConformantScenario.name),
         playsNestedSubagentScenario: scenarioNames.contains(NestedSubagentScenario.name), connection: conn)

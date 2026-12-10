@@ -122,7 +122,7 @@ private struct HookHarness {
         let log = SynchronousEventLog()
         let observed = AsyncStream<HandlerObservation>.makeStream()
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let client = await ClientSideConnection(stream: clientEnd) { _ in
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in
             OrderProbeClient(log: log, observed: observed.continuation)
         }
         // The close of the client ends the stream of observations. Then a

@@ -36,14 +36,14 @@ final class ManualRequestTimeouts: Sendable {
     ///
     /// - Parameters:
     ///   - transport: The transport to run over.
-    ///   - requestTimeout: The default timeout of each outbound request;
-    ///     `nil` waits forever.
+    ///   - requestTimeLimit: The time limit of each outbound request that
+    ///     gives none of its own.
     /// - Returns: The connection.
-    func connection(over transport: any ACPTransport, requestTimeout: Duration? = nil) async -> Connection {
+    func connection(over transport: any ACPTransport, requestTimeLimit: RequestTimeLimit) async -> Connection {
         await Connection(
             transport: transport,
             logger: .disabled,
-            requestTimeout: requestTimeout,
+            requestTimeLimit: requestTimeLimit,
             requestHandler: nil,
             notificationHandler: nil,
             onClose: nil,
@@ -57,19 +57,19 @@ final class ManualRequestTimeouts: Sendable {
     ///
     /// - Parameters:
     ///   - stream: The transport to run over.
-    ///   - requestTimeout: The default timeout of each outbound request;
-    ///     `nil` waits forever.
+    ///   - requestTimeLimit: The time limit of each outbound request that
+    ///     gives none of its own.
     ///   - factory: Builds the client from the connection.
     /// - Returns: The client connection.
     func clientConnection(
         over stream: any ACPTransport,
-        requestTimeout: Duration?,
+        requestTimeLimit: RequestTimeLimit,
         _ factory: @Sendable (ClientSideConnection) -> any Client
     ) async -> ClientSideConnection {
         await ClientSideConnection(
             stream: stream,
             logger: .disabled,
-            requestTimeout: requestTimeout,
+            requestTimeLimit: requestTimeLimit,
             bufferLimits: .default,
             scheduleRequestTimeout: scheduler,
             factory

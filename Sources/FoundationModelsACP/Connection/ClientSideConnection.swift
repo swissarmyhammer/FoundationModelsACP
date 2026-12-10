@@ -40,8 +40,8 @@ public final class ClientSideConnection: Sendable {
     /// - Parameters:
     ///   - stream: The bidirectional transport to run over.
     ///   - logger: Diagnostic sink; never stdout.
-    ///   - requestTimeout: Default outbound request timeout; `nil` waits
-    ///     forever.
+    ///   - requestTimeLimit: How long each outbound request that gives no
+    ///     time limit of its own waits for its response.
     ///   - bufferLimits: The limits on the `session/update` notifications that
     ///     the connection keeps for sessions with no subscriber. See
     ///     ``subscribe(to:)``.
@@ -49,14 +49,14 @@ public final class ClientSideConnection: Sendable {
     public convenience init(
         stream: any ACPTransport,
         logger: ACPLogger = .disabled,
-        requestTimeout: Duration? = nil,
+        requestTimeLimit: RequestTimeLimit,
         bufferLimits: SessionUpdateBufferLimits = .default,
         _ factory: @Sendable (ClientSideConnection) -> any Client
     ) async {
         await self.init(
             stream: stream,
             logger: logger,
-            requestTimeout: requestTimeout,
+            requestTimeLimit: requestTimeLimit,
             bufferLimits: bufferLimits,
             scheduleRequestTimeout: Connection.startRequestTimeout,
             factory
@@ -69,8 +69,8 @@ public final class ClientSideConnection: Sendable {
     /// - Parameters:
     ///   - stream: The bidirectional transport to run over.
     ///   - logger: Diagnostic sink; never stdout.
-    ///   - requestTimeout: Default outbound request timeout; `nil` waits
-    ///     forever.
+    ///   - requestTimeLimit: How long each outbound request that gives no
+    ///     time limit of its own waits for its response.
     ///   - bufferLimits: The limits on the `session/update` notifications that
     ///     the connection keeps for sessions with no subscriber.
     ///   - scheduleRequestTimeout: Starts the timeout of each outbound request
@@ -80,7 +80,7 @@ public final class ClientSideConnection: Sendable {
     init(
         stream: any ACPTransport,
         logger: ACPLogger,
-        requestTimeout: Duration?,
+        requestTimeLimit: RequestTimeLimit,
         bufferLimits: SessionUpdateBufferLimits,
         scheduleRequestTimeout: @escaping Connection.RequestTimeoutScheduler,
         _ factory: @Sendable (ClientSideConnection) -> any Client
@@ -98,7 +98,7 @@ public final class ClientSideConnection: Sendable {
             stream: stream,
             logger: logger,
             logPrefix: Self.logPrefix,
-            requestTimeout: requestTimeout,
+            requestTimeLimit: requestTimeLimit,
             servedSide: .client,
             peerSide: .agent,
             dispatchRequest: { handler, params, client in
@@ -555,7 +555,7 @@ public final class ClientSideConnection: Sendable {
     /// and to ``Client/sessionUpdate(_:)`` as usual, before this method
     /// returns it.
     ///
-    /// The `requestTimeout` of the connection applies to the request only.
+    /// The `RequestTimeLimit` of the connection applies to the request only.
     /// The wait for the echo has no time limit. To stop the wait, cancel the
     /// task.
     ///

@@ -241,7 +241,7 @@ private func slowHandler(
     func everyWaiterGetsTheReasonOfTheFirstClose(trigger: CloseTrigger) async {
         let peer = ScriptedPeer()
         defer { peer.finishInput() }
-        let connection = await Connection(transport: peer.transport)
+        let connection = await Connection(transport: peer.transport, requestTimeLimit: .none)
         let earlyWaiter = Task { await connection.closed }
 
         await peer.close(by: trigger, connection)
@@ -256,7 +256,7 @@ private func slowHandler(
     @Test
     func transportFailureGivesTheErrorOfTheInputStream() async throws {
         let peer = ScriptedPeer()
-        let connection = await Connection(transport: peer.transport)
+        let connection = await Connection(transport: peer.transport, requestTimeLimit: .none)
         defer { await connection.close() }
 
         await peer.close(by: .transportFailure, connection)
@@ -276,6 +276,7 @@ private func slowHandler(
         defer { work.release() }
         let connection = await Connection(
             transport: peer.transport,
+            requestTimeLimit: .none,
             requestHandler: slowHandler(started: started.continuation, work: work),
             // The close ends the wait of the test for the start.
             onClose: { started.continuation.finish() }
@@ -300,6 +301,7 @@ private func slowHandler(
         let record = AtomicFlag()
         let connection = await Connection(
             transport: peer.transport,
+            requestTimeLimit: .none,
             requestHandler: { _, _ in
                 record.set()
                 return .null
@@ -330,7 +332,10 @@ private func slowHandler(
     @Test
     func agentSideConnectionGivesEndOfInputWhenTheClientCloses() async {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let connection = await AgentSideConnection(stream: agentEnd) { SignalTestAgent(connection: $0) }
+        let connection = await AgentSideConnection(
+            stream: agentEnd,
+            requestTimeLimit: .none
+        ) { SignalTestAgent(connection: $0) }
         defer { await connection.close() }
 
         clientEnd.close()
@@ -342,7 +347,10 @@ private func slowHandler(
     func agentSideConnectionGivesClosedLocallyAfterClose() async {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         defer { clientEnd.close() }
-        let connection = await AgentSideConnection(stream: agentEnd) { SignalTestAgent(connection: $0) }
+        let connection = await AgentSideConnection(
+            stream: agentEnd,
+            requestTimeLimit: .none
+        ) { SignalTestAgent(connection: $0) }
 
         await connection.close()
 
@@ -356,7 +364,7 @@ private func slowHandler(
         let work = WorkPastCancellation()
         // The test releases the work also when it fails.
         defer { work.release() }
-        let agent = await AgentSideConnection(stream: agentEnd) { connection in
+        let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { connection in
             SignalTestAgent(connection: connection) {
                 started.continuation.yield(())
                 await work.run()
@@ -365,7 +373,7 @@ private func slowHandler(
         defer { await agent.close() }
         // The close of the agent ends the wait of the test for the start.
         finishStream(started.continuation) { _ = await agent.closed }
-        let client = await ClientSideConnection(stream: clientEnd) { _ in HandshakeClient() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in HandshakeClient() }
         defer { await client.close() }
         _ = try await client.prompt(signalTestPrompt)
         var startedIterator = started.stream.makeAsyncIterator()
@@ -382,7 +390,10 @@ private func slowHandler(
     @Test
     func clientSideConnectionGivesEndOfInputWhenTheAgentCloses() async {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let connection = await ClientSideConnection(stream: clientEnd) { _ in HandshakeClient() }
+        let connection = await ClientSideConnection(
+            stream: clientEnd,
+            requestTimeLimit: .none
+        ) { _ in HandshakeClient() }
         defer { await connection.close() }
 
         agentEnd.close()
@@ -394,7 +405,10 @@ private func slowHandler(
     func clientSideConnectionGivesClosedLocallyAfterClose() async {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         defer { agentEnd.close() }
-        let connection = await ClientSideConnection(stream: clientEnd) { _ in HandshakeClient() }
+        let connection = await ClientSideConnection(
+            stream: clientEnd,
+            requestTimeLimit: .none
+        ) { _ in HandshakeClient() }
 
         await connection.close()
 

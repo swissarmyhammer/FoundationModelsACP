@@ -23,7 +23,7 @@ private let longLivedChild = URL(fileURLWithPath: "/bin/cat")
 
 @Test func closingConnectionReapsChildAgent() async throws {
     let transport = try SubprocessTransport(executableURL: TransportTestSupport.helperAgentURL)
-    let client = await ClientSideConnection(stream: transport) { _ in HandshakeClient() }
+    let client = await ClientSideConnection(stream: transport, requestTimeLimit: .none) { _ in HandshakeClient() }
     #expect(transport.isRunning)
 
     await client.close()

@@ -223,8 +223,14 @@ import Testing
     func goldenSessionReproducesExpectedStateAndByteStreamExactly() async throws {
         let (clientEnd, rawAgentEnd) = InMemoryTransport.pair()
         let capture = CapturingTransport(underlying: rawAgentEnd)
-        let agentConn = await AgentSideConnection(stream: capture) { conn in GoldenSessionAgent(connection: conn) }
-        let client = await ClientSideConnection(stream: clientEnd) { _ in GoldenSessionClient() }
+        let agentConn = await AgentSideConnection(
+            stream: capture,
+            requestTimeLimit: .none
+        ) { conn in GoldenSessionAgent(connection: conn) }
+        let client = await ClientSideConnection(
+            stream: clientEnd,
+            requestTimeLimit: .none
+        ) { _ in GoldenSessionClient() }
         // The two closes run also when the test body throws or returns
         // early. A second close has no effect, so the closes before the
         // golden comparison below stay in their place.

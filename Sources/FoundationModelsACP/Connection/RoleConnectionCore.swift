@@ -42,8 +42,8 @@ final class RoleConnectionCore<Role: Sendable>: Sendable {
     ///   - logger: Diagnostic sink; never stdout.
     ///   - logPrefix: The prefix of each diagnostic of the owner type. The
     ///     warning for an extension notification that does not decode has it.
-    ///   - requestTimeout: Default outbound request timeout; `nil` waits
-    ///     forever.
+    ///   - requestTimeLimit: How long each outbound request that gives no
+    ///     time limit of its own waits for its response.
     ///   - servedSide: The side whose methods this connection serves inbound.
     ///   - peerSide: The side whose methods this connection calls outbound.
     ///   - dispatchRequest: Routes an inbound request to the role's handler.
@@ -63,7 +63,7 @@ final class RoleConnectionCore<Role: Sendable>: Sendable {
         stream: any ACPTransport,
         logger: ACPLogger,
         logPrefix: String,
-        requestTimeout: Duration?,
+        requestTimeLimit: RequestTimeLimit,
         servedSide: MethodSide,
         peerSide: MethodSide,
         dispatchRequest: @escaping RequestDispatch,
@@ -80,7 +80,7 @@ final class RoleConnectionCore<Role: Sendable>: Sendable {
         connection = await Connection(
             transport: stream,
             logger: logger,
-            requestTimeout: requestTimeout,
+            requestTimeLimit: requestTimeLimit,
             requestHandler: { method, params in
                 try await Self.routeRequest(method, params: params, served: served, holder: holder, to: dispatchRequest)
             },

@@ -22,7 +22,10 @@ final class AgentProcess: Sendable {
             environment: configuration.environment)
         let recorder = WireRecorder()
         self.recorder = recorder
-        client = await ClientSideConnection(stream: transport) { _ in ConformanceClient(recorder: recorder) }
+        client = await ClientSideConnection(
+            stream: transport,
+            requestTimeLimit: .none
+        ) { _ in ConformanceClient(recorder: recorder) }
         let events = client.subscribeToAllSessions().events
         consumer = Task {
             for await event in events {

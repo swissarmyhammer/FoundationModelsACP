@@ -39,7 +39,7 @@ import Testing
 
     @Test(arguments: TypedCall.all)
     func successfulCallStartsThenFinishes(_ call: TypedCall) async throws {
-        let peer = await RawAgentPeer()
+        let peer = await RawAgentPeer(requestTimeLimit: .none)
         defer { await peer.close() }
         var events = peer.client.subscribeToOutgoingRequests().makeAsyncIterator()
         let caller = peer.startCall { try await call.invoke($0) }
@@ -57,7 +57,7 @@ import Testing
 
     @Test(arguments: TypedCall.all)
     func failedCallStartsThenFinishes(_ call: TypedCall) async throws {
-        let peer = await RawAgentPeer()
+        let peer = await RawAgentPeer(requestTimeLimit: .none)
         defer { await peer.close() }
         var events = peer.client.subscribeToOutgoingRequests().makeAsyncIterator()
         let caller = peer.startCall { try await call.invoke($0) }
@@ -73,7 +73,7 @@ import Testing
 
     @Test(arguments: TypedCall.all)
     func cancelledCallStartsThenFinishes(_ call: TypedCall) async throws {
-        let peer = await RawAgentPeer()
+        let peer = await RawAgentPeer(requestTimeLimit: .none)
         defer { await peer.close() }
         var events = peer.client.subscribeToOutgoingRequests().makeAsyncIterator()
         let caller = peer.startCall { try await call.invoke($0) }
@@ -89,7 +89,7 @@ import Testing
 
     @Test(arguments: TypedCall.all)
     func callInFlightAtCloseFinishesAndTheStreamEnds(_ call: TypedCall) async throws {
-        let peer = await RawAgentPeer()
+        let peer = await RawAgentPeer(requestTimeLimit: .none)
         defer { await peer.close() }
         var events = peer.client.subscribeToOutgoingRequests().makeAsyncIterator()
         let caller = peer.startCall { try await call.invoke($0) }
@@ -108,7 +108,7 @@ import Testing
 
     @Test func timedOutCallFinishes() async throws {
         let timeouts = ManualRequestTimeouts()
-        let peer = await RawAgentPeer(requestTimeout: Self.testRequestTimeout, timeouts: timeouts)
+        let peer = await RawAgentPeer(requestTimeLimit: .after(Self.testRequestTimeout), timeouts: timeouts)
         defer { await peer.close() }
         var events = peer.client.subscribeToOutgoingRequests().makeAsyncIterator()
         let caller = peer.startCall { _ = try await $0.logoutAuth(LogoutAuthRequest()) }
@@ -124,7 +124,7 @@ import Testing
     }
 
     @Test func lateSubscriberFirstGetsTheRequestsThatAreInFlight() async throws {
-        let peer = await RawAgentPeer()
+        let peer = await RawAgentPeer(requestTimeLimit: .none)
         defer { await peer.close() }
         let caller = peer.startCall { _ = try await $0.logoutAuth(LogoutAuthRequest()) }
         let request = try await peer.nextRequest()
@@ -138,7 +138,7 @@ import Testing
     }
 
     @Test func everySubscriberGetsEveryEvent() async throws {
-        let peer = await RawAgentPeer()
+        let peer = await RawAgentPeer(requestTimeLimit: .none)
         defer { await peer.close() }
         var first = peer.client.subscribeToOutgoingRequests().makeAsyncIterator()
         var second = peer.client.subscribeToOutgoingRequests().makeAsyncIterator()
@@ -156,7 +156,7 @@ import Testing
     }
 
     @Test func subscriptionAfterCloseEndsAtOnce() async throws {
-        let peer = await RawAgentPeer()
+        let peer = await RawAgentPeer(requestTimeLimit: .none)
         defer { await peer.close() }
         await peer.client.close()
 
@@ -165,7 +165,7 @@ import Testing
     }
 
     @Test func inFlightMethodIsNilForAnUnknownRequest() async {
-        let peer = await RawAgentPeer()
+        let peer = await RawAgentPeer(requestTimeLimit: .none)
         defer { await peer.close() }
         #expect(peer.client.inFlightMethod(for: .string("never-sent")) == nil)
     }
@@ -173,7 +173,7 @@ import Testing
     // MARK: - A request-scoped elicitation matches its request
 
     @Test func requestScopedElicitationMatchesTheInFlightLogin() async throws {
-        let peer = await RawAgentPeer()
+        let peer = await RawAgentPeer(requestTimeLimit: .none)
         defer { await peer.close() }
         var events = peer.client.subscribeToOutgoingRequests().makeAsyncIterator()
         let caller = peer.startCall {
@@ -384,17 +384,17 @@ private final class RawAgentPeer {
     /// Opens a transport pair and a client connection on one end.
     ///
     /// - Parameters:
-    ///   - requestTimeout: The default timeout of each outbound request of
-    ///     the client; `nil` waits forever.
+    ///   - requestTimeLimit: The time limit of each outbound request of the
+    ///     client that gives none of its own.
     ///   - timeouts: Starts the request timeouts of the client. The test
     ///     makes them fire by hand.
-    init(requestTimeout: Duration? = nil, timeouts: ManualRequestTimeouts = ManualRequestTimeouts()) async {
+    init(requestTimeLimit: RequestTimeLimit, timeouts: ManualRequestTimeouts = ManualRequestTimeouts()) async {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         let served = AsyncStream<CreateElicitationRequest>.makeStream()
         self.agentEnd = agentEnd
         reader = WireReader(agentEnd)
         elicitations = served.stream.makeAsyncIterator()
-        let client = await timeouts.clientConnection(over: clientEnd, requestTimeout: requestTimeout) { _ in
+        let client = await timeouts.clientConnection(over: clientEnd, requestTimeLimit: requestTimeLimit) { _ in
             ElicitationRecordingClient(served: served.continuation)
         }
         self.client = client

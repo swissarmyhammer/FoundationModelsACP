@@ -10,12 +10,13 @@ import FoundationModelsACP
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
     let agent = await Connection(
         transport: agentEnd,
+        requestTimeLimit: .none,
         requestHandler: { method, params in
             .object(["method": .string(method), "params": params ?? .null])
         }
     )
     defer { await agent.close() }
-    let client = await Connection(transport: clientEnd)
+    let client = await Connection(transport: clientEnd, requestTimeLimit: .none)
     defer { await client.close() }
 
     let result = try await client.request(method: "ping", params: .object(["n": .number(1)]))
@@ -86,9 +87,17 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
     let count = 10
     // The handlers answer in reverse order, so responses return out of
     // submission order and correlation is exercised, not just FIFO luck.
-    let agent = await Connection(transport: agentEnd, requestHandler: reverseOrderDoubler(ReverseTurns(count: count)))
+    let agent = await Connection(
+        transport: agentEnd,
+        requestTimeLimit: .none,
+        requestHandler: reverseOrderDoubler(ReverseTurns(count: count))
+    )
     defer { await agent.close() }
-    let client = await Connection(transport: clientEnd, requestHandler: reverseOrderDoubler(ReverseTurns(count: count)))
+    let client = await Connection(
+        transport: clientEnd,
+        requestTimeLimit: .none,
+        requestHandler: reverseOrderDoubler(ReverseTurns(count: count))
+    )
     defer { await client.close() }
 
     try await withThrowingTaskGroup(of: Void.self) { group in
@@ -109,7 +118,7 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
 
 @Test func responseWithUnknownIdIsIgnored() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let client = await Connection(transport: clientEnd)
+    let client = await Connection(transport: clientEnd, requestTimeLimit: .none)
     defer { await client.close() }
     defer { agentEnd.close() }
     let reader = WireReader(agentEnd)
@@ -137,6 +146,7 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
     let agent = await Connection(
         transport: agentEnd,
+        requestTimeLimit: .none,
         requestHandler: { method, _ in .object(["ok": .bool(true), "method": .string(method)]) }
     )
     defer { await agent.close() }
@@ -166,6 +176,7 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
     let notes = AsyncStream<String>.makeStream()
     let agent = await Connection(
         transport: agentEnd,
+        requestTimeLimit: .none,
         requestHandler: { _, _ in
             started.continuation.yield(())
             // Suspend until the test opens the gate — a stand-in for a
@@ -183,7 +194,7 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
         }
     )
     defer { await agent.close() }
-    let client = await Connection(transport: clientEnd)
+    let client = await Connection(transport: clientEnd, requestTimeLimit: .none)
     defer { await client.close() }
 
     let slow = Task { try await client.request(method: "slow") }
@@ -210,6 +221,7 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
     let gate = AsyncStream<Void>.makeStream()
     let agent = await Connection(
         transport: agentEnd,
+        requestTimeLimit: .none,
         requestHandler: { method, _ in
             if method == "slow" {
                 started.continuation.yield(())
@@ -224,7 +236,7 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
         onClose: { started.continuation.finish() }
     )
     defer { await agent.close() }
-    let client = await Connection(transport: clientEnd)
+    let client = await Connection(transport: clientEnd, requestTimeLimit: .none)
     defer { await client.close() }
 
     let slow = Task { try await client.request(method: "slow") }
@@ -243,12 +255,13 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
     let notes = AsyncStream<String>.makeStream()
     let agent = await Connection(
         transport: agentEnd,
+        requestTimeLimit: .none,
         notificationHandler: { method, _ in notes.continuation.yield(method) },
         // The close ends each wait of the test for a notification.
         onClose: { notes.continuation.finish() }
     )
     defer { await agent.close() }
-    let client = await Connection(transport: clientEnd)
+    let client = await Connection(transport: clientEnd, requestTimeLimit: .none)
     defer { await client.close() }
 
     for n in 0..<5 {
@@ -271,12 +284,13 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
     let notes = AsyncStream<JSONValue>.makeStream()
     let agent = await Connection(
         transport: agentEnd,
+        requestTimeLimit: .none,
         notificationHandler: { _, params in notes.continuation.yield(params ?? .null) },
         // The close ends each wait of the test for a notification.
         onClose: { notes.continuation.finish() }
     )
     defer { await agent.close() }
-    let client = await Connection(transport: clientEnd)
+    let client = await Connection(transport: clientEnd, requestTimeLimit: .none)
     defer { await client.close() }
 
     // A "later" toolCallId=1 update followed by an out-of-order toolCallId=2
@@ -295,9 +309,9 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
 
 @Test func unknownMethodIsAnsweredWithMethodNotFound() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let agent = await Connection(transport: agentEnd)
+    let agent = await Connection(transport: agentEnd, requestTimeLimit: .none)
     defer { await agent.close() }
-    let client = await Connection(transport: clientEnd)
+    let client = await Connection(transport: clientEnd, requestTimeLimit: .none)
     defer { await client.close() }
 
     do {
@@ -315,9 +329,9 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
         data: .object(["uri": .string("file:///missing")])
     )
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let agent = await Connection(transport: agentEnd, requestHandler: { _, _ in throw thrown })
+    let agent = await Connection(transport: agentEnd, requestTimeLimit: .none, requestHandler: { _, _ in throw thrown })
     defer { await agent.close() }
-    let client = await Connection(transport: clientEnd)
+    let client = await Connection(transport: clientEnd, requestTimeLimit: .none)
     defer { await client.close() }
 
     do {
@@ -331,9 +345,9 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
 @Test func handlerFailureMapsToInternalError() async throws {
     struct Boom: Error {}
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let agent = await Connection(transport: agentEnd, requestHandler: { _, _ in throw Boom() })
+    let agent = await Connection(transport: agentEnd, requestTimeLimit: .none, requestHandler: { _, _ in throw Boom() })
     defer { await agent.close() }
-    let client = await Connection(transport: clientEnd)
+    let client = await Connection(transport: clientEnd, requestTimeLimit: .none)
     defer { await client.close() }
 
     do {
@@ -346,7 +360,7 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
 
 @Test func unclassifiableMessageWithIdIsAnsweredInvalidRequest() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let agent = await Connection(transport: agentEnd)
+    let agent = await Connection(transport: agentEnd, requestTimeLimit: .none)
     defer { await agent.close() }
     defer { clientEnd.close() }
     let reader = WireReader(clientEnd)
@@ -371,10 +385,11 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
     let agent = await Connection(
         transport: agentEnd,
+        requestTimeLimit: .none,
         requestHandler: { _, _ in throw RequestError.authenticationRequired }
     )
     defer { await agent.close() }
-    let client = await Connection(transport: clientEnd)
+    let client = await Connection(transport: clientEnd, requestTimeLimit: .none)
     defer { await client.close() }
 
     do {
@@ -387,7 +402,7 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
 
 @Test func messageWithoutJsonrpcVersionIsAnsweredInvalidRequest() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let agent = await Connection(transport: agentEnd, requestHandler: { _, _ in .bool(true) })
+    let agent = await Connection(transport: agentEnd, requestTimeLimit: .none, requestHandler: { _, _ in .bool(true) })
     defer { await agent.close() }
     defer { clientEnd.close() }
     let reader = WireReader(clientEnd)
@@ -411,7 +426,7 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
 
 @Test func messageWithWrongJsonrpcVersionIsAnsweredInvalidRequest() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let agent = await Connection(transport: agentEnd, requestHandler: { _, _ in .bool(true) })
+    let agent = await Connection(transport: agentEnd, requestTimeLimit: .none, requestHandler: { _, _ in .bool(true) })
     defer { await agent.close() }
     defer { clientEnd.close() }
     let reader = WireReader(clientEnd)
@@ -436,7 +451,7 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
 
 @Test func responseWithoutJsonrpcVersionFailsCallerInsteadOfHanging() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let client = await Connection(transport: clientEnd)
+    let client = await Connection(transport: clientEnd, requestTimeLimit: .none)
     defer { await client.close() }
     defer { agentEnd.close() }
     let reader = WireReader(agentEnd)
@@ -493,6 +508,7 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
     let started = AsyncStream<Void>.makeStream()
     let agent = await Connection(
         transport: agentEnd,
+        requestTimeLimit: .none,
         requestHandler: { _, _ in
             started.continuation.yield(())
             // Ends only when the task is cancelled, unlike a plain
@@ -536,7 +552,7 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
 
 @Test func cancelRequestNotificationForUnknownIdIsANoOp() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let agent = await Connection(transport: agentEnd, requestHandler: { _, _ in .bool(true) })
+    let agent = await Connection(transport: agentEnd, requestTimeLimit: .none, requestHandler: { _, _ in .bool(true) })
     defer { await agent.close() }
     defer { clientEnd.close() }
     let reader = WireReader(clientEnd)
@@ -569,6 +585,7 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
     let sawCancelRequest = Mutex(false)
     let agent = await Connection(
         transport: agentEnd,
+        requestTimeLimit: .none,
         requestHandler: { method, _ in
             if method == "$/cancel_request" { sawCancelRequest.withLock { $0 = true } }
             return .bool(true)
@@ -615,6 +632,7 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
     let gate = AsyncStream<Void>.makeStream()
     let agent = await Connection(
         transport: agentEnd,
+        requestTimeLimit: .none,
         requestHandler: { _, _ in
             started.continuation.yield(())
             // The wait also ends when a close cancels the handler.
@@ -662,7 +680,7 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
 @Test func anArrayFrameIsRefusedWithANullIdAndNoItemRuns() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
     let handled = Mutex(false)
-    let agent = await Connection(transport: agentEnd, requestHandler: { _, _ in
+    let agent = await Connection(transport: agentEnd, requestTimeLimit: .none, requestHandler: { _, _ in
         handled.withLock { $0 = true }
         return .bool(true)
     })
@@ -701,7 +719,7 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
 
 @Test func malformedFrameGetsCleanParseErrorAndReadLoopContinues() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let agent = await Connection(transport: agentEnd, requestHandler: { _, _ in .bool(true) })
+    let agent = await Connection(transport: agentEnd, requestTimeLimit: .none, requestHandler: { _, _ in .bool(true) })
     defer { await agent.close() }
     defer { clientEnd.close() }
     let reader = WireReader(clientEnd)
@@ -730,7 +748,7 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
 @Test func aRequestWithANullIdIsRefusedAndTheReadLoopContinues() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
     let handled = Mutex(false)
-    let agent = await Connection(transport: agentEnd, requestHandler: { _, _ in
+    let agent = await Connection(transport: agentEnd, requestTimeLimit: .none, requestHandler: { _, _ in
         handled.withLock { $0 = true }
         return .bool(true)
     })
@@ -761,7 +779,7 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
 
 @Test func anErrorResponseWithANullIdIsDroppedAndTheReadLoopContinues() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let agent = await Connection(transport: agentEnd, requestHandler: { _, _ in .bool(true) })
+    let agent = await Connection(transport: agentEnd, requestTimeLimit: .none, requestHandler: { _, _ in .bool(true) })
     defer { await agent.close() }
     defer { clientEnd.close() }
     let reader = WireReader(clientEnd)
@@ -793,10 +811,11 @@ private func reverseOrderDoubler(_ turns: ReverseTurns) -> Connection.RequestHan
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
     let agent = await Connection(
         transport: agentEnd,
+        requestTimeLimit: .none,
         requestHandler: { _, params in params ?? .null }
     )
     defer { await agent.close() }
-    let client = await Connection(transport: clientEnd)
+    let client = await Connection(transport: clientEnd, requestTimeLimit: .none)
     defer { await client.close() }
 
     let result = try await client.request(method: "echo", params: params)

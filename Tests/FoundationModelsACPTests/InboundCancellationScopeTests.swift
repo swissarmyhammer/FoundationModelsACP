@@ -36,6 +36,7 @@ private struct LateRead: Sendable {
 
         let connection = await Connection(
             transport: agentEnd,
+            requestTimeLimit: .none,
             requestHandler: { _, _ in
                 let started = Task {
                     defer { lateRead.continuation.finish() }

@@ -240,10 +240,10 @@ private struct ConnectionPair {
         wrap: (any ACPTransport) -> any ACPTransport = { $0 }
     ) async throws -> ConnectionPair {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let agent = await AgentSideConnection(stream: wrap(agentEnd)) { connection in
+        let agent = await AgentSideConnection(stream: wrap(agentEnd), requestTimeLimit: .none) { connection in
             InsertingAgent(connection: connection, mode: mode, history: history)
         }
-        let client = await ClientSideConnection(stream: clientEnd) { _ in ObservingClient() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in ObservingClient() }
         let pair = ConnectionPair(agent: agent, client: client)
         do {
             _ = try await client.newSession(NewSessionRequest(cwd: insertionWorkingDirectory))

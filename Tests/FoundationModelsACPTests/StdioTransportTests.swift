@@ -18,7 +18,7 @@ private let newline: UInt8 = 0x0A
 
 @Test func agentOverStdioCompletesInitializeHandshake() async throws {
     let transport = try SubprocessTransport(executableURL: TransportTestSupport.helperAgentURL)
-    let client = await ClientSideConnection(stream: transport) { _ in HandshakeClient() }
+    let client = await ClientSideConnection(stream: transport, requestTimeLimit: .none) { _ in HandshakeClient() }
 
     // The request ends with the response, or with the close of the
     // connection when the child exits.

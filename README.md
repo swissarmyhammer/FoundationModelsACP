@@ -47,7 +47,9 @@ struct MyAgent: Agent {
     func sessionCancel(_ params: CancelSessionNotification) async {}
 }
 
-let connection = await AgentSideConnection(stream: .stdio) { conn in MyAgent(connection: conn) }
+let connection = await AgentSideConnection(stream: .stdio, requestTimeLimit: .none) { conn in
+    MyAgent(connection: conn)
+}
 ```
 
 ## Install

@@ -231,8 +231,14 @@ import Testing
         for entry in agentEntries {
             let log = CallLog()
             let (clientEnd, agentEnd) = InMemoryTransport.pair()
-            let agentConn = await AgentSideConnection(stream: agentEnd) { _ in RecordingAgent(log: log) }
-            let client = await ClientSideConnection(stream: clientEnd) { _ in RecordingClient(log: log) }
+            let agentConn = await AgentSideConnection(
+                stream: agentEnd,
+                requestTimeLimit: .none
+            ) { _ in RecordingAgent(log: log) }
+            let client = await ClientSideConnection(
+                stream: clientEnd,
+                requestTimeLimit: .none
+            ) { _ in RecordingClient(log: log) }
             // The two closes run at the end of each pass, also when the
             // driver throws.
             defer {
@@ -315,8 +321,14 @@ import Testing
         for entry in clientEntries {
             let log = CallLog()
             let (clientEnd, agentEnd) = InMemoryTransport.pair()
-            let agentConn = await AgentSideConnection(stream: agentEnd) { _ in RecordingAgent(log: log) }
-            let client = await ClientSideConnection(stream: clientEnd) { _ in RecordingClient(log: log) }
+            let agentConn = await AgentSideConnection(
+                stream: agentEnd,
+                requestTimeLimit: .none
+            ) { _ in RecordingAgent(log: log) }
+            let client = await ClientSideConnection(
+                stream: clientEnd,
+                requestTimeLimit: .none
+            ) { _ in RecordingClient(log: log) }
             // The two closes run at the end of each pass, also when the
             // driver throws.
             defer {

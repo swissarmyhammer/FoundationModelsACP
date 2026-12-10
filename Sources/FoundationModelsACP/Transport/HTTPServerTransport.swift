@@ -42,7 +42,7 @@ import Synchronization
 /// let server = try HTTPServerTransport(port: 8080, maximumBodyBytes: largestBodyOfThisHost)
 /// _ = try await server.start()
 /// for await transport in server.connections {
-///     let connection = await AgentSideConnection(stream: transport) { connection in
+///     let connection = await AgentSideConnection(stream: transport, requestTimeLimit: .none) { connection in
 ///         MyAgent(connection: connection, token: connection.connectionInfo?.bearerToken)
 ///     }
 ///     keep(connection)

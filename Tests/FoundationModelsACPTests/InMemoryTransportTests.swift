@@ -139,8 +139,8 @@ private func collectMessages(from transport: some ACPTransport) async throws -> 
 
 @Test func closingTheClientConnectionEndsTheAgentConnection() async {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let agent = await AgentSideConnection(stream: agentEnd) { _ in StubAgent() }
-    let client = await ClientSideConnection(stream: clientEnd) { _ in HandshakeClient() }
+    let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { _ in StubAgent() }
+    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in HandshakeClient() }
     defer {
         await client.close()
         await agent.close()

@@ -92,8 +92,8 @@ import Testing
 @Suite struct SessionForkRouteTests {
     @Test func anAgentWithAForkHandlerGetsTheRequest() async throws {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let agentConn = await AgentSideConnection(stream: agentEnd) { _ in ForkingAgent() }
-        let client = await ClientSideConnection(stream: clientEnd) { _ in ForkTestClient() }
+        let agentConn = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { _ in ForkingAgent() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in ForkTestClient() }
         defer {
             await agentConn.close()
             await client.close()
@@ -112,8 +112,8 @@ import Testing
 
     @Test func anAgentWithNoForkHandlerAnswersMethodNotFound() async throws {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let agentConn = await AgentSideConnection(stream: agentEnd) { _ in NonForkingAgent() }
-        let client = await ClientSideConnection(stream: clientEnd) { _ in ForkTestClient() }
+        let agentConn = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { _ in NonForkingAgent() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in ForkTestClient() }
         defer {
             await agentConn.close()
             await client.close()

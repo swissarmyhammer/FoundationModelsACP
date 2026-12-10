@@ -7,7 +7,7 @@ import FoundationModelsACP
 
 @Test func eofRejectsEveryPendingRequest() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let client = await Connection(transport: clientEnd)
+    let client = await Connection(transport: clientEnd, requestTimeLimit: .none)
     defer {
         await client.close()
         agentEnd.close()
@@ -38,6 +38,7 @@ import FoundationModelsACP
     // wait for a write also ends when the connection closes first.
     let client = await Connection(
         transport: ScriptedTransport(bytes: incoming.stream, written: writes.continuation),
+        requestTimeLimit: .none,
         onClose: { writes.continuation.finish() }
     )
     defer {
@@ -57,7 +58,7 @@ import FoundationModelsACP
 
 @Test func requestAfterDisconnectFailsImmediately() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let client = await Connection(transport: clientEnd)
+    let client = await Connection(transport: clientEnd, requestTimeLimit: .none)
     defer { await client.close() }
     agentEnd.close()
 
@@ -76,7 +77,7 @@ import FoundationModelsACP
 
 @Test func closeRejectsPendingAndRefusesNewRequests() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let client = await Connection(transport: clientEnd)
+    let client = await Connection(transport: clientEnd, requestTimeLimit: .none)
     defer {
         await client.close()
         agentEnd.close()
@@ -103,6 +104,7 @@ import FoundationModelsACP
     let cancelled = AsyncStream<Void>.makeStream()
     let agent = await Connection(
         transport: agentEnd,
+        requestTimeLimit: .none,
         requestHandler: { _, _ in
             // The end of the handler finishes the stream of cancels. Thus
             // the wait for the cancel also ends when the handler ends.
@@ -144,6 +146,7 @@ import FoundationModelsACP
     let closed = AsyncStream<Void>.makeStream()
     let client = await Connection(
         transport: clientEnd,
+        requestTimeLimit: .none,
         onClose: { closed.continuation.yield(()) }
     )
     defer { await client.close() }
@@ -173,10 +176,15 @@ import FoundationModelsACP
 /// The time limit in the timeout tests. No clock measures it.
 private let testRequestTimeout: Duration = .seconds(7)
 
+/// The per-call time limit that a test gives beside the time limit of the
+/// connection. It differs from `testRequestTimeout`, so the list of fired
+/// timeouts tells which of the two the connection started.
+private let testCallTimeout: Duration = .seconds(3)
+
 @Test func perRequestTimeoutFiresWhenPeerNeverAnswers() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
     let timeouts = ManualRequestTimeouts()
-    let client = await timeouts.connection(over: clientEnd)
+    let client = await timeouts.connection(over: clientEnd, requestTimeLimit: .none)
     defer {
         await client.close()
         agentEnd.close()
@@ -189,10 +197,10 @@ private let testRequestTimeout: Duration = .seconds(7)
     await #expect(throws: ConnectionError.timedOut) { try await caller.value }
 }
 
-@Test func connectionDefaultTimeoutApplies() async throws {
+@Test func connectionTimeLimitFailsSilentRequest() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
     let timeouts = ManualRequestTimeouts()
-    let client = await timeouts.connection(over: clientEnd, requestTimeout: testRequestTimeout)
+    let client = await timeouts.connection(over: clientEnd, requestTimeLimit: .after(testRequestTimeout))
     defer {
         await client.close()
         agentEnd.close()
@@ -205,10 +213,40 @@ private let testRequestTimeout: Duration = .seconds(7)
     await #expect(throws: ConnectionError.timedOut) { try await caller.value }
 }
 
+@Test func connectionWithNoTimeLimitStartsNoTimeout() async throws {
+    let (clientEnd, agentEnd) = InMemoryTransport.pair()
+    let timeouts = ManualRequestTimeouts()
+    let client = await timeouts.connection(over: clientEnd, requestTimeLimit: .none)
+    defer { agentEnd.close() }
+    let reader = WireReader(agentEnd)
+
+    let caller = Task { try await client.request(method: "hang") }
+    _ = try #require(requestID(of: try await reader.next()))
+    #expect(await timeouts.expireAll() == [])
+    await client.close()
+    _ = await caller.result
+}
+
+@Test func perCallTimeoutWinsOverConnectionTimeLimit() async throws {
+    let (clientEnd, agentEnd) = InMemoryTransport.pair()
+    let timeouts = ManualRequestTimeouts()
+    let client = await timeouts.connection(over: clientEnd, requestTimeLimit: .after(testRequestTimeout))
+    defer {
+        await client.close()
+        agentEnd.close()
+    }
+    let reader = WireReader(agentEnd)
+
+    let caller = Task { try await client.request(method: "hang", timeout: testCallTimeout) }
+    _ = try #require(requestID(of: try await reader.next()))
+    #expect(await timeouts.expireAll() == [testCallTimeout])
+    _ = await caller.result
+}
+
 @Test func lateResponseAfterTimeoutIsIgnored() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
     let timeouts = ManualRequestTimeouts()
-    let client = await timeouts.connection(over: clientEnd)
+    let client = await timeouts.connection(over: clientEnd, requestTimeLimit: .none)
     defer {
         await client.close()
         agentEnd.close()
@@ -242,7 +280,7 @@ private let testRequestTimeout: Duration = .seconds(7)
 
 @Test func cancellingCallerTaskUnblocksPendingRequest() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let client = await Connection(transport: clientEnd)
+    let client = await Connection(transport: clientEnd, requestTimeLimit: .none)
     defer {
         await client.close()
         agentEnd.close()
@@ -267,7 +305,7 @@ private let testRequestTimeout: Duration = .seconds(7)
     // the peer, best-effort, so a slow handler on the other end can stop
     // doing work nobody is waiting for anymore.
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let client = await Connection(transport: clientEnd)
+    let client = await Connection(transport: clientEnd, requestTimeLimit: .none)
     defer {
         await client.close()
         agentEnd.close()
@@ -303,7 +341,7 @@ private let testRequestTimeout: Duration = .seconds(7)
     // No point telling the peer to stop working on a request that already
     // finished — and no pending entry survives to look up anyway.
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let client = await Connection(transport: clientEnd)
+    let client = await Connection(transport: clientEnd, requestTimeLimit: .none)
     defer {
         await client.close()
         agentEnd.close()

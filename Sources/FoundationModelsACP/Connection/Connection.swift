@@ -492,7 +492,9 @@ public actor Connection {
 
     private let transport: any ACPTransport
     private let logger: ACPLogger
-    private let requestTimeout: Duration?
+    /// How long each outbound request that gives no `timeout` of its own
+    /// waits for its response.
+    private let requestTimeLimit: RequestTimeLimit
     private let requestHandler: RequestHandler?
     private let notificationHandler: NotificationHandler?
     private let onClose: CloseHandler?
@@ -544,9 +546,10 @@ public actor Connection {
     ///   - transport: The bidirectional byte transport to run over.
     ///   - logger: Receives diagnostics for malformed frames and write
     ///     failures — never stdout.
-    ///   - requestTimeout: Default timeout applied to every outbound request;
-    ///     `nil` means requests wait indefinitely (long-lived calls like
-    ///     `session/request_permission` rely on this default).
+    ///   - requestTimeLimit: How long each outbound request that gives no
+    ///     `timeout` of its own waits for its response. Long-lived calls like
+    ///     `session/request_permission` need `.none`, or a limit long enough
+    ///     for a person to answer.
     ///   - requestHandler: Handles inbound requests; when `nil`, every request
     ///     is answered with `-32601` method-not-found.
     ///   - notificationHandler: Handles inbound notifications; when `nil`,
@@ -556,7 +559,7 @@ public actor Connection {
     public init(
         transport: any ACPTransport,
         logger: ACPLogger = .disabled,
-        requestTimeout: Duration? = nil,
+        requestTimeLimit: RequestTimeLimit,
         requestHandler: RequestHandler? = nil,
         notificationHandler: NotificationHandler? = nil,
         onClose: CloseHandler? = nil
@@ -564,7 +567,7 @@ public actor Connection {
         await self.init(
             transport: transport,
             logger: logger,
-            requestTimeout: requestTimeout,
+            requestTimeLimit: requestTimeLimit,
             requestHandler: requestHandler,
             notificationHandler: notificationHandler,
             onClose: onClose,
@@ -583,8 +586,8 @@ public actor Connection {
     ///   - transport: The bidirectional byte transport to run over.
     ///   - logger: Receives diagnostics for malformed frames and write
     ///     failures — never stdout.
-    ///   - requestTimeout: Default timeout applied to every outbound request;
-    ///     `nil` means requests wait indefinitely.
+    ///   - requestTimeLimit: How long each outbound request that gives no
+    ///     `timeout` of its own waits for its response.
     ///   - requestHandler: Handles inbound requests; when `nil`, every request
     ///     is answered with `-32601` method-not-found.
     ///   - notificationHandler: Handles inbound notifications; when `nil`,
@@ -605,7 +608,7 @@ public actor Connection {
     init(
         transport: any ACPTransport,
         logger: ACPLogger,
-        requestTimeout: Duration?,
+        requestTimeLimit: RequestTimeLimit,
         requestHandler: RequestHandler?,
         notificationHandler: NotificationHandler?,
         onClose: CloseHandler?,
@@ -616,7 +619,7 @@ public actor Connection {
     ) async {
         self.transport = transport
         self.logger = logger
-        self.requestTimeout = requestTimeout
+        self.requestTimeLimit = requestTimeLimit
         self.requestHandler = requestHandler
         self.notificationHandler = notificationHandler
         self.onClose = onClose
@@ -661,8 +664,9 @@ public actor Connection {
     ///   - method: The JSON-RPC method name.
     ///   - params: The request parameters, passed through verbatim
     ///     (`_meta` and all).
-    ///   - timeout: Overrides the connection's default request timeout when
-    ///     non-`nil`.
+    ///   - timeout: The time limit of this request. It wins over the
+    ///     `RequestTimeLimit` of the connection. `nil` takes the time limit
+    ///     of the connection.
     /// - Returns: The response's `result` value.
     /// - Throws: `RequestError` when the peer answers with an error;
     ///   `ConnectionError.closed` when the connection is (or becomes)
@@ -694,8 +698,9 @@ public actor Connection {
     /// - Parameters:
     ///   - method: The JSON-RPC method name.
     ///   - params: The request parameters, passed through verbatim.
-    ///   - timeout: Overrides the connection's default request timeout when
-    ///     non-`nil`.
+    ///   - timeout: The time limit of this request. It wins over the
+    ///     `RequestTimeLimit` of the connection. `nil` takes the time limit
+    ///     of the connection.
     ///   - cancellation: Gives the `_meta` of the `$/cancel_request`.
     /// - Returns: The response's `result` value.
     /// - Throws: The same errors as `request(method:params:timeout:)`.
@@ -715,8 +720,9 @@ public actor Connection {
     /// - Parameters:
     ///   - method: The JSON-RPC method name.
     ///   - params: The request parameters, passed through verbatim.
-    ///   - timeout: Overrides the connection's default request timeout when
-    ///     non-`nil`.
+    ///   - timeout: The time limit of this request. It wins over the
+    ///     `RequestTimeLimit` of the connection. `nil` takes the time limit
+    ///     of the connection.
     ///   - onResult: Runs one time with the `result` of a successful
     ///     response. It does not run on an error response, a timeout, a
     ///     cancel or a close. `nil` for no hook.
@@ -735,7 +741,7 @@ public actor Connection {
         let id: RequestId = .number(Double(nextRequestID))
         nextRequestID += 1
         let frame = try NDJSONCodec.encode(Self.outboundEnvelope(id: id, method: method, params: params))
-        let limit = timeout ?? requestTimeout
+        let limit = timeout.map(RequestTimeLimit.after) ?? requestTimeLimit
 
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -1267,17 +1273,17 @@ public actor Connection {
     }
 
     /// Schedules the task that rejects request `id` with
-    /// `ConnectionError.timedOut` after `limit` elapses.
+    /// `ConnectionError.timedOut` when `limit` elapses.
     ///
     /// - Parameters:
     ///   - id: The pending entry to reject when the timeout fires.
-    ///   - limit: The timeout, or `nil` for no timeout (returns `nil`).
-    /// - Returns: The scheduled timeout task, or `nil` when unlimited.
+    ///   - limit: The time limit of the request. `.none` schedules nothing.
+    /// - Returns: The scheduled timeout task, or `nil` for `.none`.
     private func makeTimeoutTask(
         for id: RequestId,
-        after limit: Duration?
+        after limit: RequestTimeLimit
     ) -> Task<Void, Never>? {
-        guard let limit else { return nil }
+        guard case .after(let limit) = limit else { return nil }
         return scheduleRequestTimeout(limit) {
             await self.fail(id: id, with: ConnectionError.timedOut)
         }

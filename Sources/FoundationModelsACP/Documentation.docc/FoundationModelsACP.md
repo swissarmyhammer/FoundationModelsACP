@@ -26,6 +26,7 @@ connection over a transport, a merge engine that builds session state from
 - ``SessionMergeEngine``
 - ``ClientSideConnection``
 - ``AgentSideConnection``
+- ``RequestTimeLimit``
 
 ### Session fork (unstable)
 

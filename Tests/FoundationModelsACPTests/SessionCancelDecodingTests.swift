@@ -33,7 +33,7 @@ import Testing
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         let log = LogCapture()
         let (cancels, cancelled) = AsyncStream<CancelSessionNotification>.makeStream()
-        let agent = await AgentSideConnection(stream: agentEnd, logger: log.logger) { _ in
+        let agent = await AgentSideConnection(stream: agentEnd, logger: log.logger, requestTimeLimit: .none) { _ in
             StubAgent(onSessionCancel: { cancelled.yield($0) })
         }
         // The closes run also when the test body throws.

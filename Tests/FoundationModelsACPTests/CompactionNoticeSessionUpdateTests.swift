@@ -61,8 +61,8 @@ import Testing
     @Test
     func aCompactionUpdateSentAsASessionUpdateReachesThePeer() async throws {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let agent = await Connection(transport: agentEnd)
-        let client = await ClientSideConnection(stream: clientEnd) { _ in HandshakeClient() }
+        let agent = await Connection(transport: agentEnd, requestTimeLimit: .none)
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in HandshakeClient() }
         defer {
             await client.close()
             await agent.close()

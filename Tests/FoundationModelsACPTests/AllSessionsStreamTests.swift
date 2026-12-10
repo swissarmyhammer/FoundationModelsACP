@@ -55,7 +55,7 @@ import Testing
     ) {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         let (arrivals, continuation) = AsyncStream.makeStream(of: Arrival.self)
-        let client = await ClientSideConnection(stream: clientEnd) { connection in
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { connection in
             RecordingClient(arrivals: continuation, latest: { connection.latestEventSequence })
         }
         return (client, agentEnd, arrivals)
@@ -158,7 +158,11 @@ import Testing
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         let (arrivals, continuation) = AsyncStream.makeStream(of: Arrival.self)
         let limits = SessionUpdateBufferLimits(maximumUpdatesPerSession: 1, maximumSessions: 1)
-        let client = await ClientSideConnection(stream: clientEnd, bufferLimits: limits) { connection in
+        let client = await ClientSideConnection(
+            stream: clientEnd,
+            requestTimeLimit: .none,
+            bufferLimits: limits
+        ) { connection in
             RecordingClient(arrivals: continuation, latest: { connection.latestEventSequence })
         }
         defer {

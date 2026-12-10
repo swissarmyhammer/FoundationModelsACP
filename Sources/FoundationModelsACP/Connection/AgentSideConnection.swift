@@ -38,14 +38,15 @@ public final class AgentSideConnection: Sendable {
     /// - Parameters:
     ///   - stream: The bidirectional transport to run over.
     ///   - logger: Diagnostic sink; never stdout.
-    ///   - requestTimeout: Default outbound request timeout; `nil` waits
-    ///     forever (`requestPermission` and `createElicitation` rely on
-    ///     this).
+    ///   - requestTimeLimit: How long each outbound request that gives no
+    ///     time limit of its own waits for its response.
+    ///     `requestPermission` and `createElicitation` wait for a person, so
+    ///     they need `.none`, or a limit long enough for a person to answer.
     ///   - factory: Builds the agent from this connection.
     public init(
         stream: any ACPTransport,
         logger: ACPLogger = .disabled,
-        requestTimeout: Duration? = nil,
+        requestTimeLimit: RequestTimeLimit,
         _ factory: @Sendable (AgentSideConnection) -> any Agent
     ) async {
         self.logger = logger
@@ -54,7 +55,7 @@ public final class AgentSideConnection: Sendable {
             stream: stream,
             logger: logger,
             logPrefix: Self.logPrefix,
-            requestTimeout: requestTimeout,
+            requestTimeLimit: requestTimeLimit,
             servedSide: .agent,
             peerSide: .client,
             dispatchRequest: { handler, params, agent in

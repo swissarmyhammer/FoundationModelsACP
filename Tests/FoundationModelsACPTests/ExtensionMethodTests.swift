@@ -76,10 +76,10 @@ struct ExtensionPeers {
         initializeMeta: JSONValue? = nil
     ) async -> ExtensionPeers {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let agent = await AgentSideConnection(stream: agentEnd) { _ in
+        let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { _ in
             StubAgent(extensionHandlers: agentHandlers, initializeMeta: initializeMeta)
         }
-        let client = await ClientSideConnection(stream: clientEnd) { _ in
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in
             HandshakeClient(extensionHandlers: clientHandlers)
         }
         return ExtensionPeers(agent: agent, client: client)
@@ -115,7 +115,7 @@ private struct RawClientHarness {
     ) async -> RawClientHarness {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         let handlers = recordingHandlers(into: received)
-        let agent = await AgentSideConnection(stream: agentEnd, logger: logger) { _ in
+        let agent = await AgentSideConnection(stream: agentEnd, logger: logger, requestTimeLimit: .none) { _ in
             StubAgent(extensionHandlers: handlers)
         }
         return RawClientHarness(agent: agent, clientEnd: clientEnd, reader: WireReader(clientEnd))
