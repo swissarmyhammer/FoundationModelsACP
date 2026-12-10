@@ -1,15 +1,15 @@
 extension SAH {
     /// The wire types of the SAH GraphQL tunnel.
     ///
-    /// The tunnel carries GraphQL over ACP to named endpoints of the server. The
+    /// The tunnel carries GraphQL over ACP to the one endpoint of the server. The
     /// client sends a GraphQL document as text, with its variables as JSON, and
     /// gets the result as JSON. The server runs the GraphQL engine. These types do
     /// not parse GraphQL.
     ///
-    /// The host can have one endpoint, ``oneEndpointName`` (`sah`), with one composed schema. Each
-    /// root field of that schema is a ``Group`` with its own scope. An
-    /// ``ExecuteRequest`` or a ``SubscribeRequest`` with no `endpoint` runs on
-    /// that one endpoint. An old host has many endpoints, each with one scope.
+    /// The host has one endpoint, ``oneEndpointName`` (`sah`), with one
+    /// composed schema. Each root field of that schema is a ``Group`` with its
+    /// own scope. Each ``ExecuteRequest`` and each ``SubscribeRequest`` runs on
+    /// that one endpoint.
     ///
     /// | Method | Direction | Params | Result |
     /// |---|---|---|---|
@@ -30,12 +30,9 @@ extension SAH {
         /// `sah`: the name of the one endpoint of the host.
         ///
         /// The schema of this endpoint is the one composed schema, and its
-        /// ``Endpoint/groups`` give the scope of each root field.
-        ///
-        /// An agent must not list the endpoint `sah` before each client of the
-        /// agent uses a version of this package that decodes `groups`. An old
-        /// client requires `scope` in each entry, and an entry with no scope
-        /// makes it lose all the endpoints of the list.
+        /// ``Endpoint/groups`` give the scope of each root field. The host
+        /// lists this one entry in ``EndpointsResponse/endpoints`` and in
+        /// ``SAH/InitializeMeta/graphql``.
         public static let oneEndpointName = "sah"
 
         /// The method names of the tunnel.
@@ -72,7 +69,7 @@ extension SAH {
 // MARK: - Endpoints
 
 extension SAH.GraphQL {
-    /// The scope of an endpoint: what selects the data of a call.
+    /// The scope of a group: what selects the data of a call.
     ///
     /// The value is open. A peer can send a scope that this library does not
     /// know, and the value decodes with its raw text.
@@ -87,11 +84,11 @@ extension SAH.GraphQL {
             self.rawValue = rawValue
         }
 
-        /// The endpoint has one instance for the server. The `sessionId` of a
+        /// The group has one instance for the server. The `sessionId` of a
         /// call does not select its data.
         public static let server = Scope(rawValue: "server")
 
-        /// The endpoint has one instance for each session folder. The
+        /// The group has one instance for each session folder. The
         /// `sessionId` of a call selects the folder.
         public static let sessionFolder = Scope(rawValue: "sessionFolder")
     }
@@ -143,50 +140,21 @@ extension SAH.GraphQL {
         }
     }
 
-    /// One named GraphQL endpoint of the server.
+    /// The GraphQL endpoint of the server, with its composed schema and its
+    /// groups.
     ///
-    /// An endpoint has one of two forms:
-    /// - An endpoint with one scope: ``scope`` is set, and ``groups`` is
-    ///   `nil`. An old host sends only this form.
-    /// - An endpoint with groups: ``groups`` is set, and ``scope`` is `nil`.
-    ///   The one endpoint of the host, `sah`, has this form.
-    ///
-    /// An entry must have exactly one of the two forms. The decode does not
-    /// check this rule, because a decode error drops the full list of
-    /// endpoints. A client reads ``form`` to find the form of an entry.
-    ///
-    /// A `nil` value is not on the wire: the key is absent.
+    /// On the wire:
+    /// `{"name": "sah", "version": "kanban:2", "schema": "type Query { kanban: Kanban }", "groups": [...]}`.
     public struct Endpoint: Codable, Hashable, Sendable {
-        /// The form of an endpoint entry.
-        public enum Form: Hashable, Sendable {
-            /// An endpoint with one scope: the entry has a scope and no
-            /// groups.
-            case scoped(Scope)
-
-            /// An endpoint with groups: the entry has one or more groups and
-            /// no scope.
-            case grouped([Group])
-
-            /// The entry has a scope and groups, it has neither, or it has an
-            /// empty list of groups.
-            ///
-            /// An empty list of groups gives an endpoint with no root fields.
-            /// An old client reads an entry with a scope and groups as an
-            /// endpoint with one scope. A host must not send it. A client
-            /// leaves out an entry with this form, and logs it.
-            case invalid
-        }
-
-        /// The name of the endpoint, for example `kanban`, or `sah` for the
-        /// one endpoint. A call names the endpoint with it.
+        /// The name of the endpoint: ``GraphQL/oneEndpointName`` (`sah`).
         public var name: String
 
-        /// The version of the schema of the endpoint, for example `1`. The
-        /// value is opaque text.
+        /// The version of the composed schema of the endpoint. The value is
+        /// opaque text.
         ///
-        /// For an endpoint with ``groups``, the version is made from the
-        /// version of each group. The groups are sorted by ``Group/name``,
-        /// then by ``Group/version`` for groups with the same name. Each
+        /// The version is made from the version of each group. The groups
+        /// are sorted by ``Group/name``, then by ``Group/version`` for
+        /// groups with the same name. Each
         /// part is `<name>:<version>`, and `,` joins the parts. For example:
         /// `agents:3,kanban:2,profiles:1`. A group name or a group version
         /// must not contain `,` or `:`.
@@ -199,69 +167,28 @@ extension SAH.GraphQL {
         /// version of one group reads ``Group/version``.
         public var version: String
 
-        /// The scope of the endpoint, or `nil` for an endpoint with
-        /// ``groups``.
-        public var scope: Scope?
-
-        /// The SDL text of the schema. For the one endpoint, this is the SDL
-        /// of the one composed schema.
+        /// The SDL text of the one composed schema.
         public var schema: String
 
-        /// The groups of the composed schema, or `nil` for an endpoint with
-        /// one ``scope``.
+        /// The groups of the composed schema: one for each root field, each
+        /// with its scope.
         ///
-        /// The host gives the groups in ascending order of ``Group/name``.
-        /// This type does not sort them.
-        ///
-        /// An agent must not list the endpoint `sah` before each client of the
-        /// agent uses a version of this package that decodes `groups`. An old
-        /// client requires `scope` in each entry, and an entry with no scope
-        /// makes it lose all the endpoints of the list.
-        public var groups: [Group]?
+        /// The host gives one or more groups, in ascending order of
+        /// ``Group/name``. This type does not sort them, and the decode does
+        /// not check this rule.
+        public var groups: [Group]
 
-        /// The form of the entry, from ``scope`` and ``groups``.
-        ///
-        /// An entry with an empty list of groups and no scope has the form
-        /// ``Form/invalid``. A client leaves out an entry with the form ``Form/invalid``, and
-        /// logs it.
-        public var form: Form {
-            switch (scope, groups) {
-            case (let scope?, nil):
-                .scoped(scope)
-            case (nil, let groups?) where !groups.isEmpty:
-                .grouped(groups)
-            default:
-                .invalid
-            }
-        }
-
-        /// Makes an endpoint entry with one scope.
+        /// Makes an endpoint entry.
         ///
         /// - Parameters:
-        ///   - name: The name of the endpoint.
-        ///   - version: The version of its schema.
-        ///   - scope: The scope of the endpoint.
-        ///   - schema: The SDL text of the schema.
-        public init(name: String, version: String, scope: Scope, schema: String) {
-            self.name = name
-            self.version = version
-            self.scope = scope
-            self.schema = schema
-            self.groups = nil
-        }
-
-        /// Makes an endpoint entry with groups and no scope.
-        ///
-        /// - Parameters:
-        ///   - name: The name of the endpoint, for example `sah`.
-        ///   - version: The version of its schema.
+        ///   - name: The name of the endpoint, ``GraphQL/oneEndpointName``.
+        ///   - version: The version of its composed schema.
         ///   - schema: The SDL text of the composed schema.
         ///   - groups: The groups of the schema, in ascending order of
         ///     ``Group/name``.
         public init(name: String, version: String, schema: String, groups: [Group]) {
             self.name = name
             self.version = version
-            self.scope = nil
             self.schema = schema
             self.groups = groups
         }
@@ -286,7 +213,8 @@ extension SAH.GraphQL {
 
     /// The result of `_sah/graphql/endpoints`.
     public struct EndpointsResponse: Codable, Hashable, Sendable {
-        /// The endpoints of the server, each with its schema.
+        /// The endpoints of the server, each with its schema. The host lists
+        /// its one endpoint, ``GraphQL/oneEndpointName``.
         public var endpoints: [Endpoint]
 
         /// The ACP `_meta` value, or `nil`.
@@ -327,20 +255,16 @@ extension SAH.GraphQL {
     }
 
     /// The params of `_sah/graphql/execute`: one query or mutation.
+    ///
+    /// The operation runs on the one endpoint of the host,
+    /// ``GraphQL/oneEndpointName``.
     public struct ExecuteRequest: Codable, Hashable, Sendable {
-        /// The name of the endpoint that runs the operation, or `nil`.
-        ///
-        /// A `nil` value runs the document on the one endpoint of the host. A
-        /// `nil` value is not on the wire: the key is absent. A JSON `null`
-        /// decodes to `nil`, and it encodes again with no key.
-        public var endpoint: String?
-
         /// The session of the call, or `nil`.
         ///
-        /// For an endpoint or a ``Group`` with the scope
-        /// ``Scope/sessionFolder``, the session selects the folder, and the
-        /// server refuses a call with no session. An endpoint or a group with
-        /// the scope ``Scope/server`` accepts a call with no session.
+        /// For a ``Group`` with the scope ``Scope/sessionFolder``, the
+        /// session selects the folder, and the server refuses a call with no
+        /// session. A group with the scope ``Scope/server`` accepts a call
+        /// with no session.
         public var sessionId: SessionId?
 
         /// The GraphQL document, as text.
@@ -363,8 +287,6 @@ extension SAH.GraphQL {
         /// Makes the params.
         ///
         /// - Parameters:
-        ///   - endpoint: The name of the endpoint, or `nil` for the one
-        ///     endpoint of the host.
         ///   - sessionId: The session of the call, or `nil`.
         ///   - query: The GraphQL document.
         ///   - variables: The values of the variables, or `nil`.
@@ -372,7 +294,6 @@ extension SAH.GraphQL {
         ///   - extensions: The GraphQL `extensions`, or `nil`.
         ///   - meta: The ACP `_meta` value, or `nil`.
         public init(
-            endpoint: String? = nil,
             sessionId: SessionId? = nil,
             query: String,
             variables: JSONValue? = nil,
@@ -380,7 +301,6 @@ extension SAH.GraphQL {
             extensions: JSONValue? = nil,
             meta: JSONValue? = nil
         ) {
-            self.endpoint = endpoint
             self.sessionId = sessionId
             self.query = query
             self.variables = variables
@@ -390,7 +310,6 @@ extension SAH.GraphQL {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case endpoint
             case sessionId
             case query
             case variables
@@ -431,23 +350,19 @@ extension SAH.GraphQL {
 
     /// The params of `_sah/graphql/subscribe`: the input of an execute, and a
     /// subscription id.
+    ///
+    /// The subscription runs on the one endpoint of the host,
+    /// ``GraphQL/oneEndpointName``.
     public struct SubscribeRequest: Codable, Hashable, Sendable {
         /// The id of the new subscription.
         public var subscriptionId: SubscriptionId
 
-        /// The name of the endpoint that runs the subscription, or `nil`.
-        ///
-        /// A `nil` value runs the document on the one endpoint of the host. A
-        /// `nil` value is not on the wire: the key is absent. A JSON `null`
-        /// decodes to `nil`, and it encodes again with no key.
-        public var endpoint: String?
-
         /// The session of the call, or `nil`.
         ///
-        /// For an endpoint or a ``Group`` with the scope
-        /// ``Scope/sessionFolder``, the session selects the folder, and the
-        /// server refuses a call with no session. An endpoint or a group with
-        /// the scope ``Scope/server`` accepts a call with no session.
+        /// For a ``Group`` with the scope ``Scope/sessionFolder``, the
+        /// session selects the folder, and the server refuses a call with no
+        /// session. A group with the scope ``Scope/server`` accepts a call
+        /// with no session.
         public var sessionId: SessionId?
 
         /// The GraphQL document, as text.
@@ -471,8 +386,6 @@ extension SAH.GraphQL {
         ///
         /// - Parameters:
         ///   - subscriptionId: The id of the new subscription.
-        ///   - endpoint: The name of the endpoint, or `nil` for the one
-        ///     endpoint of the host.
         ///   - sessionId: The session of the call, or `nil`.
         ///   - query: The GraphQL document.
         ///   - variables: The values of the variables, or `nil`.
@@ -481,7 +394,6 @@ extension SAH.GraphQL {
         ///   - meta: The ACP `_meta` value, or `nil`.
         public init(
             subscriptionId: SubscriptionId,
-            endpoint: String? = nil,
             sessionId: SessionId? = nil,
             query: String,
             variables: JSONValue? = nil,
@@ -490,7 +402,6 @@ extension SAH.GraphQL {
             meta: JSONValue? = nil
         ) {
             self.subscriptionId = subscriptionId
-            self.endpoint = endpoint
             self.sessionId = sessionId
             self.query = query
             self.variables = variables
@@ -501,7 +412,6 @@ extension SAH.GraphQL {
 
         private enum CodingKeys: String, CodingKey {
             case subscriptionId
-            case endpoint
             case sessionId
             case query
             case variables

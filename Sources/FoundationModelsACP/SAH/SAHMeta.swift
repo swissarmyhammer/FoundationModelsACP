@@ -4,17 +4,18 @@ extension SAH {
     /// The SAH object in `_meta.sah` of the `initialize` response.
     ///
     /// The agent tells the client with it that it has the SAH extensions, and
-    /// which agent-level GraphQL endpoints it has when the client connects:
+    /// its one GraphQL endpoint, `sah`, when the client connects:
     ///
     /// ```json
     /// "_meta": {"sah": {"version": 1, "graphql": [
-    ///   {"name": "settings", "version": "1", "scope": "server", "schema": "type Query { settings: Settings }"}
+    ///   {"name": "sah", "version": "kanban:2", "schema": "type Query { kanban: Kanban }",
+    ///    "groups": [{"name": "kanban", "scope": "sessionFolder", "owner": "FoundationModelsKanban", "version": "2"}]}
     /// ]}}
     /// ```
     ///
-    /// This list is not the full list. The tools of a session add more
-    /// endpoints (for example `kanban`), and these come only after
-    /// `session/new`. For the live list, send `_sah/graphql/endpoints`.
+    /// The list is the list at `initialize`. The groups and the version of
+    /// the endpoint can change after it. For the live list, send
+    /// `_sah/graphql/endpoints`.
     ///
     /// An agent with the session Trash adds `"trash": true` (``trash``).
     ///
@@ -24,10 +25,9 @@ extension SAH {
         /// The version of the SAH extensions of the agent. See ``SAH/version``.
         public var version: Int
 
-        /// The agent-level GraphQL endpoints at `initialize`:
-        /// `_meta.sah.graphql`. The result of `_sah/graphql/endpoints` is the
-        /// live list. It can also hold the endpoints that the tools of a
-        /// session add, so it can be longer than this list.
+        /// The GraphQL endpoints at `initialize`: `_meta.sah.graphql`. The
+        /// host lists its one endpoint, ``GraphQL/oneEndpointName``. The
+        /// result of `_sah/graphql/endpoints` is the live list.
         public var graphql: [GraphQL.Endpoint]
 
         /// The flag of the session Trash: `_meta.sah.trash`. It is `true`

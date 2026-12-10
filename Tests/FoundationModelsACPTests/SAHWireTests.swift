@@ -27,24 +27,32 @@ struct SAHWireTests {
         let request = try WireRoundTrip.expectLossless(
             SAH.GraphQL.ExecuteRequest.self,
             """
-            {"endpoint": "kanban", "sessionId": "s-1",
+            {"sessionId": "s-1",
              "query": "query Board($id: ID!) { board(id: $id) { name } }",
              "variables": {"id": "b-1", "deep": {"list": [1, true, null]}},
              "operationName": "Board", "extensions": {"trace": "x"},
              "_meta": {"traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"}}
             """
         )
-        #expect(request.endpoint == "kanban")
         #expect(request.sessionId == SessionId(rawValue: "s-1"))
         #expect(request.operationName == "Board")
         #expect(request.variables?["id"] == .string("b-1"))
     }
 
-    @Test("execute params with only the required members encode no null")
+    @Test("execute params with only the required members encode only the query")
     func executeRequestMinimal() throws {
-        let request = SAH.GraphQL.ExecuteRequest(endpoint: "sessions", query: "{ sessions { id } }")
-        #expect(try WireRoundTrip.encode(request) == WireRoundTrip.parse(#"{"endpoint": "sessions", "query": "{ sessions { id } }"}"#))
-        try WireRoundTrip.expectLossless(SAH.GraphQL.ExecuteRequest.self, #"{"endpoint": "sessions", "query": "{ x }"}"#)
+        let request = SAH.GraphQL.ExecuteRequest(query: "{ sessions { id } }")
+        #expect(try WireRoundTrip.encode(request) == WireRoundTrip.parse(#"{"query": "{ sessions { id } }"}"#))
+        try WireRoundTrip.expectLossless(SAH.GraphQL.ExecuteRequest.self, #"{"query": "{ x }"}"#)
+    }
+
+    @Test("an endpoint key in execute params is an unknown member that the decode drops")
+    func executeRequestDropsEndpointKey() throws {
+        let decoded = try WireRoundTrip.decode(
+            SAH.GraphQL.ExecuteRequest.self,
+            from: #"{"endpoint": "kanban", "query": "{ x }"}"#
+        )
+        #expect(decoded == SAH.GraphQL.ExecuteRequest(query: "{ x }"))
     }
 
     @Test("an execution result keeps data, errors and extensions as JSON")
@@ -67,7 +75,7 @@ struct SAHWireTests {
         let request = try WireRoundTrip.expectLossless(
             SAH.GraphQL.SubscribeRequest.self,
             """
-            {"subscriptionId": "sub-7", "endpoint": "kanban", "sessionId": "s-1",
+            {"subscriptionId": "sub-7", "sessionId": "s-1",
              "query": "subscription { changes { cursor } }", "variables": {"after": 12},
              "operationName": "Changes", "extensions": {}, "_meta": {}}
             """
@@ -75,6 +83,30 @@ struct SAHWireTests {
         #expect(request.subscriptionId == SAH.GraphQL.SubscriptionId(rawValue: "sub-7"))
         try WireRoundTrip.expectLossless(SAH.GraphQL.SubscribeResponse.self, "{}")
         try WireRoundTrip.expectLossless(SAH.GraphQL.SubscribeResponse.self, #"{"_meta": {"a": 1}}"#)
+    }
+
+    @Test("subscribe params with only the required members encode only the id and the query")
+    func subscribeRequestMinimal() throws {
+        let request = SAH.GraphQL.SubscribeRequest(
+            subscriptionId: SAH.GraphQL.SubscriptionId(rawValue: "sub-1"),
+            query: "subscription { x }"
+        )
+        let json = #"{"subscriptionId": "sub-1", "query": "subscription { x }"}"#
+        #expect(try WireRoundTrip.encode(request) == WireRoundTrip.parse(json))
+        try WireRoundTrip.expectLossless(SAH.GraphQL.SubscribeRequest.self, json)
+    }
+
+    @Test("an endpoint key in subscribe params is an unknown member that the decode drops")
+    func subscribeRequestDropsEndpointKey() throws {
+        let decoded = try WireRoundTrip.decode(
+            SAH.GraphQL.SubscribeRequest.self,
+            from: #"{"subscriptionId": "sub-1", "endpoint": "kanban", "query": "subscription { x }"}"#
+        )
+        let expected = SAH.GraphQL.SubscribeRequest(
+            subscriptionId: SAH.GraphQL.SubscriptionId(rawValue: "sub-1"),
+            query: "subscription { x }"
+        )
+        #expect(decoded == expected)
     }
 
     @Test("the subscription notifications follow the graphql-transport-ws shape")
@@ -102,26 +134,6 @@ struct SAHWireTests {
         }
         #expect(throws: DecodingError.self) {
             try WireRoundTrip.decode(SAH.GraphQL.NextNotification.self, from: #"{"payload": {}}"#)
-        }
-    }
-
-    @Test("the endpoint list carries names, versions, scopes and schemas")
-    func endpoints() throws {
-        try WireRoundTrip.expectLossless(SAH.GraphQL.EndpointsRequest.self, "{}")
-        let response = try WireRoundTrip.expectLossless(
-            SAH.GraphQL.EndpointsResponse.self,
-            """
-            {"endpoints": [
-              {"name": "kanban", "version": "3", "scope": "sessionFolder", "schema": "type Query { board: Board }"},
-              {"name": "sessions", "version": "1", "scope": "server", "schema": "type Query { sessions: [Session] }"},
-              {"name": "future", "version": "1.2", "scope": "galaxy", "schema": ""}
-            ]}
-            """
-        )
-        #expect(response.endpoints.map(\.scope) == [.sessionFolder, .server, SAH.GraphQL.Scope(rawValue: "galaxy")])
-        #expect(response.endpoints.map(\.version) == ["3", "1", "1.2"])
-        #expect(throws: DecodingError.self) {
-            try WireRoundTrip.decode(SAH.GraphQL.Endpoint.self, from: #"{"name": "kanban", "version": "1", "scope": "server"}"#)
         }
     }
 
@@ -156,82 +168,45 @@ struct SAHWireTests {
         }
     }
 
-    @Test("the form of an endpoint comes from its scope and its groups")
-    func endpointForm() throws {
-        let scoped = try WireRoundTrip.expectLossless(
-            SAH.GraphQL.Endpoint.self,
-            #"{"name": "kanban", "version": "1", "scope": "server", "schema": ""}"#
-        )
-        #expect(scoped.form == .scoped(.server))
-
-        let group = SAH.GraphQL.Group(name: "kanban", scope: .sessionFolder, owner: "K", version: "2")
-        let grouped = try WireRoundTrip.expectLossless(
-            SAH.GraphQL.Endpoint.self,
+    @Test("an endpoint round-trips with its groups")
+    func endpointWithGroups() throws {
+        let json = """
+            {"name": "sah", "version": "kanban:2,skills:3", "schema": "type Query { kanban: Kanban skills: Skills }",
+             "groups": [
+               {"name": "kanban", "scope": "sessionFolder", "owner": "FoundationModelsKanban", "version": "2"},
+               {"name": "skills", "scope": "server", "owner": "FoundationModelsSkills", "version": "3"}
+             ]}
             """
-            {"name": "sah", "version": "kanban:2", "schema": "",
-             "groups": [{"name": "kanban", "scope": "sessionFolder", "owner": "K", "version": "2"}]}
-            """
+        let endpoint = try WireRoundTrip.expectLossless(SAH.GraphQL.Endpoint.self, json)
+        let groups = [
+            SAH.GraphQL.Group(name: "kanban", scope: .sessionFolder, owner: "FoundationModelsKanban", version: "2"),
+            SAH.GraphQL.Group(name: "skills", scope: .server, owner: "FoundationModelsSkills", version: "3"),
+        ]
+        let made = SAH.GraphQL.Endpoint(
+            name: SAH.GraphQL.oneEndpointName,
+            version: "kanban:2,skills:3",
+            schema: "type Query { kanban: Kanban skills: Skills }",
+            groups: groups
         )
-        #expect(grouped.form == .grouped([group]))
-
-        let neither = try WireRoundTrip.expectLossless(
-            SAH.GraphQL.Endpoint.self,
-            #"{"name": "x", "version": "1", "schema": ""}"#
-        )
-        #expect(neither.form == .invalid)
-
-        let both = try WireRoundTrip.expectLossless(
-            SAH.GraphQL.Endpoint.self,
-            """
-            {"name": "x", "version": "1", "scope": "server", "schema": "",
-             "groups": [{"name": "kanban", "scope": "server", "owner": "K", "version": "2"}]}
-            """
-        )
-        #expect(both.form == .invalid)
-
-        let empty = try WireRoundTrip.expectLossless(
-            SAH.GraphQL.Endpoint.self,
-            #"{"name": "sah", "version": "", "schema": "", "groups": []}"#
-        )
-        #expect(empty.form == .invalid)
-        #expect(SAH.GraphQL.Endpoint(name: "sah", version: "", schema: "", groups: []).form == .invalid)
+        #expect(made == endpoint)
+        #expect(try WireRoundTrip.encode(made) == WireRoundTrip.parse(json))
     }
 
-    @Test("an endpoint list keeps an sah entry next to an old entry")
-    func endpointsWithOneEndpointAndOldEndpoint() throws {
-        let response = try WireRoundTrip.expectLossless(
-            SAH.GraphQL.EndpointsResponse.self,
-            """
-            {"endpoints": [
-              {"name": "sah", "version": "kanban:2", "schema": "type Query { kanban: Kanban }",
-               "groups": [{"name": "kanban", "scope": "sessionFolder", "owner": "K", "version": "2"}]},
-              {"name": "kanban", "version": "2", "scope": "sessionFolder", "schema": "type Query { board: Board }"}
-            ]}
-            """
-        )
-        #expect(response.endpoints.map(\.name) == [SAH.GraphQL.oneEndpointName, "kanban"])
-        #expect(response.endpoints.map(\.scope) == [nil, .sessionFolder])
-        #expect(response.endpoints[0].groups?.count == 1)
-        #expect(response.endpoints[1].groups == nil)
+    @Test("an endpoint entry with no groups does not decode")
+    func endpointWithoutGroups() {
+        #expect(throws: DecodingError.self) {
+            try WireRoundTrip.decode(
+                SAH.GraphQL.Endpoint.self,
+                from: #"{"name": "sah", "version": "1", "schema": "type Query { a: Int }"}"#
+            )
+        }
     }
 
-    @Test("initialize meta keeps an sah entry next to an old entry")
-    func initializeMetaWithOneEndpointAndOldEndpoint() throws {
-        let meta = try WireRoundTrip.parse(
-            """
-            {"sah": {"version": 1, "graphql": [
-              {"name": "sah", "version": "kanban:2", "schema": "type Query { kanban: Kanban }",
-               "groups": [{"name": "kanban", "scope": "sessionFolder", "owner": "K", "version": "2"}]},
-              {"name": "kanban", "version": "2", "scope": "sessionFolder", "schema": "type Query { board: Board }"}
-            ]}}
-            """
-        )
-        let sah = try #require(SAH.InitializeMeta.extract(from: meta))
-        #expect(sah.graphql.map(\.name) == ["sah", "kanban"])
-        let group = SAH.GraphQL.Group(name: "kanban", scope: .sessionFolder, owner: "K", version: "2")
-        #expect(sah.graphql[0].form == .grouped([group]))
-        #expect(sah.graphql[1].form == .scoped(.sessionFolder))
-        #expect(try sah.inject(into: nil) == meta)
+    @Test("an endpoint entry with no schema does not decode")
+    func endpointWithoutSchema() {
+        #expect(throws: DecodingError.self) {
+            try WireRoundTrip.decode(SAH.GraphQL.Endpoint.self, from: #"{"name": "sah", "version": "1", "groups": []}"#)
+        }
     }
 
     @Test("the version of an endpoint with groups decodes as plain text")
@@ -248,104 +223,55 @@ struct SAHWireTests {
             """
         )
         #expect(endpoint.version == "agents:3,kanban:2,profiles:1")
-        #expect(endpoint.groups?.map(\.version) == ["3", "2", "1"])
     }
 
-    @Test("an endpoint with groups has no scope key")
-    func endpointWithGroups() throws {
-        let json = """
-            {"name": "sah", "version": "kanban:2,skills:3", "schema": "type Query { kanban: Kanban skills: Skills }",
-             "groups": [
-               {"name": "kanban", "scope": "sessionFolder", "owner": "FoundationModelsKanban", "version": "2"},
-               {"name": "skills", "scope": "server", "owner": "FoundationModelsSkills", "version": "3"}
-             ]}
+    @Test("the endpoint list carries the one entry sah, and a group keeps a scope it does not know")
+    func endpoints() throws {
+        try WireRoundTrip.expectLossless(SAH.GraphQL.EndpointsRequest.self, "{}")
+        let response = try WireRoundTrip.expectLossless(
+            SAH.GraphQL.EndpointsResponse.self,
             """
-        let endpoint = try WireRoundTrip.expectLossless(SAH.GraphQL.Endpoint.self, json)
-        #expect(endpoint.scope == nil)
-        #expect(endpoint.groups?.map(\.name) == ["kanban", "skills"])
-        #expect(endpoint.groups?.map(\.version) == ["2", "3"])
-        let groups = [
-            SAH.GraphQL.Group(name: "kanban", scope: .sessionFolder, owner: "FoundationModelsKanban", version: "2"),
-            SAH.GraphQL.Group(name: "skills", scope: .server, owner: "FoundationModelsSkills", version: "3"),
-        ]
-        let made = SAH.GraphQL.Endpoint(
+            {"endpoints": [
+              {"name": "sah", "version": "future:1.2,kanban:3", "schema": "type Query { future: Future kanban: Kanban }",
+               "groups": [
+                 {"name": "future", "scope": "galaxy", "owner": "F", "version": "1.2"},
+                 {"name": "kanban", "scope": "sessionFolder", "owner": "K", "version": "3"}
+               ]}
+            ]}
+            """
+        )
+        let expected = SAH.GraphQL.Endpoint(
             name: SAH.GraphQL.oneEndpointName,
-            version: "kanban:2,skills:3",
-            schema: "type Query { kanban: Kanban skills: Skills }",
-            groups: groups
+            version: "future:1.2,kanban:3",
+            schema: "type Query { future: Future kanban: Kanban }",
+            groups: [
+                SAH.GraphQL.Group(name: "future", scope: SAH.GraphQL.Scope(rawValue: "galaxy"), owner: "F", version: "1.2"),
+                SAH.GraphQL.Group(name: "kanban", scope: .sessionFolder, owner: "K", version: "3"),
+            ]
         )
-        #expect(made == endpoint)
-        #expect(try WireRoundTrip.encode(made) == WireRoundTrip.parse(json))
-    }
-
-    @Test("an old endpoint with one scope has no groups key")
-    func endpointWithScope() throws {
-        let json = #"{"name": "kanban", "version": "3", "scope": "sessionFolder", "schema": "type Query { a: Int }"}"#
-        let endpoint = try WireRoundTrip.expectLossless(SAH.GraphQL.Endpoint.self, json)
-        #expect(endpoint.scope == .sessionFolder)
-        #expect(endpoint.groups == nil)
-        let made = SAH.GraphQL.Endpoint(name: "kanban", version: "3", scope: .sessionFolder, schema: "type Query { a: Int }")
-        #expect(try WireRoundTrip.encode(made) == WireRoundTrip.parse(json))
-    }
-
-    @Test("execute and subscribe params with no endpoint omit the key")
-    func noEndpoint() throws {
-        let execute = SAH.GraphQL.ExecuteRequest(query: "{ x }")
-        #expect(execute.endpoint == nil)
-        #expect(try WireRoundTrip.encode(execute) == WireRoundTrip.parse(#"{"query": "{ x }"}"#))
-        let decoded = try WireRoundTrip.expectLossless(SAH.GraphQL.ExecuteRequest.self, #"{"query": "{ x }"}"#)
-        #expect(decoded.endpoint == nil)
-        let fromNull = try WireRoundTrip.decode(
-            SAH.GraphQL.ExecuteRequest.self,
-            from: #"{"endpoint": null, "query": "{ x }"}"#
-        )
-        #expect(fromNull.endpoint == nil)
-        #expect(try WireRoundTrip.encode(fromNull) == WireRoundTrip.parse(#"{"query": "{ x }"}"#))
-
-        let subscribe = SAH.GraphQL.SubscribeRequest(
-            subscriptionId: SAH.GraphQL.SubscriptionId(rawValue: "sub-1"),
-            query: "subscription { x }"
-        )
-        #expect(subscribe.endpoint == nil)
-        let subscribeJSON = #"{"subscriptionId": "sub-1", "query": "subscription { x }"}"#
-        #expect(try WireRoundTrip.encode(subscribe) == WireRoundTrip.parse(subscribeJSON))
-        let decodedSubscribe = try WireRoundTrip.expectLossless(SAH.GraphQL.SubscribeRequest.self, subscribeJSON)
-        #expect(decodedSubscribe.endpoint == nil)
-        let subscribeFromNull = try WireRoundTrip.decode(
-            SAH.GraphQL.SubscribeRequest.self,
-            from: #"{"subscriptionId": "sub-1", "endpoint": null, "query": "subscription { x }"}"#
-        )
-        #expect(subscribeFromNull.endpoint == nil)
-        #expect(try WireRoundTrip.encode(subscribeFromNull) == WireRoundTrip.parse(subscribeJSON))
-    }
-
-    @Test("execute and subscribe params with an endpoint name encode it as before")
-    func namedEndpoint() throws {
-        let execute = SAH.GraphQL.ExecuteRequest(endpoint: "kanban", query: "{ x }")
-        #expect(try WireRoundTrip.encode(execute) == WireRoundTrip.parse(#"{"endpoint": "kanban", "query": "{ x }"}"#))
-        let subscribe = SAH.GraphQL.SubscribeRequest(
-            subscriptionId: SAH.GraphQL.SubscriptionId(rawValue: "sub-1"),
-            endpoint: "kanban",
-            query: "subscription { x }"
-        )
-        let subscribeJSON = #"{"subscriptionId": "sub-1", "endpoint": "kanban", "query": "subscription { x }"}"#
-        #expect(try WireRoundTrip.encode(subscribe) == WireRoundTrip.parse(subscribeJSON))
+        #expect(response.endpoints == [expected])
     }
 
     // MARK: - initialize
 
     @Test("initialize gives the endpoint list in _meta.sah.graphql")
     func initializeMeta() throws {
-        let meta = try WireRoundTrip.parse(
+        let entry = """
+            {"name": "sah", "version": "kanban:1", "schema": "type Query { kanban: Kanban }",
+             "groups": [{"name": "kanban", "scope": "sessionFolder", "owner": "K", "version": "1"}]}
             """
-            {"traceparent": "t", "sah": {"version": 1, "graphql": [{"name": "kanban", "version": "1", "scope": "sessionFolder", "schema": "type Query { a: Int }"}]}}
-            """
-        )
+        let meta = try WireRoundTrip.parse(#"{"traceparent": "t", "sah": {"version": 1, "graphql": [\#(entry)]}}"#)
         let sah = try #require(SAH.InitializeMeta.extract(from: meta))
+        let endpoint = SAH.GraphQL.Endpoint(
+            name: SAH.GraphQL.oneEndpointName,
+            version: "kanban:1",
+            schema: "type Query { kanban: Kanban }",
+            groups: [SAH.GraphQL.Group(name: "kanban", scope: .sessionFolder, owner: "K", version: "1")]
+        )
         #expect(sah.version == SAH.version)
-        #expect(sah.graphql == [SAH.GraphQL.Endpoint(name: "kanban", version: "1", scope: .sessionFolder, schema: "type Query { a: Int }")])
+        #expect(sah.graphql == [endpoint])
         #expect(try sah.inject(into: .object(["traceparent": .string("t")])) == meta)
-        #expect(try sah.inject(into: nil) == WireRoundTrip.parse(#"{"sah": {"version": 1, "graphql": [{"name": "kanban", "version": "1", "scope": "sessionFolder", "schema": "type Query { a: Int }"}]}}"#))
+        #expect(try sah.inject(into: nil) == WireRoundTrip.parse(#"{"sah": {"version": 1, "graphql": [\#(entry)]}}"#))
     }
 
     @Test("an agent with no valid _meta.sah has no SAH extensions")
