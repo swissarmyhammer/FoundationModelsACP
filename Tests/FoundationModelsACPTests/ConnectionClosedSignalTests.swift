@@ -238,19 +238,62 @@ private func slowHandler(
 /// after each inbound handler ended.
 @Suite struct ConnectionClosedSignalTests {
     @Test(arguments: CloseTrigger.allCases)
-    func everyWaiterGetsTheReasonOfTheFirstClose(trigger: CloseTrigger) async {
+    func everyWaiterGetsTheReasonOfTheFirstClose(trigger: CloseTrigger) async throws {
         let peer = ScriptedPeer()
         defer { peer.finishInput() }
         let connection = await Connection(transport: peer.transport, requestTimeLimit: .noLimit)
-        let earlyWaiter = Task { await connection.closed }
+        let earlyWaiter = Task { try await connection.closed }
 
         await peer.close(by: trigger, connection)
-        let early = await earlyWaiter.value
+        let early = try await earlyWaiter.value
         await connection.close()
-        let late = await connection.closed
+        let late = try await connection.closed
 
         #expect(early.kind == trigger.expectedKind)
         #expect(late.kind == trigger.expectedKind)
+    }
+
+    @Test
+    func cancelledWaiterThrowsCancellationErrorAndTheConnectionStaysOpen() async throws {
+        let (clientEnd, agentEnd) = InMemoryTransport.pair()
+        let agent = await Connection(
+            transport: agentEnd,
+            requestTimeLimit: .noLimit,
+            requestHandler: { _, _ in .string("pong") }
+        )
+        defer { await agent.close() }
+        let connection = await Connection(transport: clientEnd, requestTimeLimit: .noLimit)
+        defer { await connection.close() }
+        let cancelledWaiter = Task { try await connection.closed }
+        let otherWaiter = Task { try await connection.closed }
+
+        cancelledWaiter.cancel()
+        let answer = try await connection.request(method: "ping")
+        // The close comes only after the cancel. A wait that ignores the
+        // cancel ends with the close reason, and the test fails.
+        await connection.close()
+
+        await #expect(throws: CancellationError.self) { try await cancelledWaiter.value }
+        #expect(answer == .string("pong"))
+        #expect(try await otherWaiter.value.kind == .closedLocally)
+    }
+
+    @Test
+    func waiterCancelledBeforeItStartsThrowsCancellationError() async {
+        let peer = ScriptedPeer()
+        defer { peer.finishInput() }
+        let connection = await Connection(transport: peer.transport, requestTimeLimit: .noLimit)
+        let waiter = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await connection.closed
+        }
+
+        // The waiter starts cancelled, before or after this close. A wait
+        // that ignores the cancel ends with the close reason, and the test
+        // fails.
+        await connection.close()
+
+        await #expect(throws: CancellationError.self) { try await waiter.value }
     }
 
     @Test
@@ -260,7 +303,7 @@ private func slowHandler(
         defer { await connection.close() }
 
         await peer.close(by: .transportFailure, connection)
-        let reason = await connection.closed
+        let reason = try await connection.closed
 
         let error = try #require(reason.transportError)
         #expect(error is WireFailure)
@@ -288,7 +331,7 @@ private func slowHandler(
 
         await peer.close(by: trigger, connection)
         work.release()
-        let reason = await connection.closed
+        let reason = try await connection.closed
 
         #expect(reason.kind == trigger.expectedKind)
         #expect(work.record.isSet)
@@ -317,7 +360,7 @@ private func slowHandler(
         // notification does not close it, the end of the input closes it,
         // and the wait below ends. Then the reason check fails.
         peer.finishInput()
-        let reason = await connection.closed
+        let reason = try await connection.closed
 
         #expect(reason.kind == .closedLocally)
         #expect(!record.isSet)
@@ -330,7 +373,7 @@ private func slowHandler(
 /// reason of the underlying connection.
 @Suite struct RoleConnectionClosedSignalTests {
     @Test
-    func agentSideConnectionGivesEndOfInputWhenTheClientCloses() async {
+    func agentSideConnectionGivesEndOfInputWhenTheClientCloses() async throws {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         let connection = await AgentSideConnection(
             stream: agentEnd,
@@ -340,11 +383,11 @@ private func slowHandler(
 
         clientEnd.close()
 
-        #expect(await connection.closed.kind == .endOfInput)
+        #expect(try await connection.closed.kind == .endOfInput)
     }
 
     @Test
-    func agentSideConnectionGivesClosedLocallyAfterClose() async {
+    func agentSideConnectionGivesClosedLocallyAfterClose() async throws {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         defer { clientEnd.close() }
         let connection = await AgentSideConnection(
@@ -354,7 +397,7 @@ private func slowHandler(
 
         await connection.close()
 
-        #expect(await connection.closed.kind == .closedLocally)
+        #expect(try await connection.closed.kind == .closedLocally)
     }
 
     @Test
@@ -372,7 +415,7 @@ private func slowHandler(
         }
         defer { await agent.close() }
         // The close of the agent ends the wait of the test for the start.
-        finishStream(started.continuation) { _ = await agent.closed }
+        finishStream(started.continuation) { _ = try await agent.closed }
         let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in HandshakeClient() }
         defer { await client.close() }
         _ = try await client.prompt(signalTestPrompt)
@@ -381,14 +424,55 @@ private func slowHandler(
 
         await agent.close()
         work.release()
-        let reason = await agent.closed
+        let reason = try await agent.closed
 
         #expect(reason.kind == .closedLocally)
         #expect(work.record.isSet)
     }
 
     @Test
-    func clientSideConnectionGivesEndOfInputWhenTheAgentCloses() async {
+    func cancelledClientSideWaiterThrowsCancellationErrorAndTheConnectionStaysOpen() async throws {
+        let (clientEnd, agentEnd) = InMemoryTransport.pair()
+        let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) {
+            SignalTestAgent(connection: $0)
+        }
+        defer { await agent.close() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in HandshakeClient() }
+        defer { await client.close() }
+        let cancelledWaiter = Task { try await client.closed }
+        let otherWaiter = Task { try await client.closed }
+
+        cancelledWaiter.cancel()
+        let response = try await client.prompt(signalTestPrompt)
+        // The close comes only after the cancel. A wait that ignores the
+        // cancel ends with the close reason, and the test fails.
+        await client.close()
+
+        await #expect(throws: CancellationError.self) { try await cancelledWaiter.value }
+        #expect(response == PromptResponse.stubAcknowledgement)
+        #expect(try await otherWaiter.value.kind == .closedLocally)
+    }
+
+    @Test
+    func clientSideWaiterCancelledBeforeItStartsThrowsCancellationError() async {
+        let (clientEnd, agentEnd) = InMemoryTransport.pair()
+        defer { agentEnd.close() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in HandshakeClient() }
+        let waiter = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await client.closed
+        }
+
+        // The waiter starts cancelled, before or after this close. A wait
+        // that ignores the cancel ends with the close reason, and the test
+        // fails.
+        await client.close()
+
+        await #expect(throws: CancellationError.self) { try await waiter.value }
+    }
+
+    @Test
+    func clientSideConnectionGivesEndOfInputWhenTheAgentCloses() async throws {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         let connection = await ClientSideConnection(
             stream: clientEnd,
@@ -398,11 +482,11 @@ private func slowHandler(
 
         agentEnd.close()
 
-        #expect(await connection.closed.kind == .endOfInput)
+        #expect(try await connection.closed.kind == .endOfInput)
     }
 
     @Test
-    func clientSideConnectionGivesClosedLocallyAfterClose() async {
+    func clientSideConnectionGivesClosedLocallyAfterClose() async throws {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         defer { agentEnd.close() }
         let connection = await ClientSideConnection(
@@ -412,6 +496,6 @@ private func slowHandler(
 
         await connection.close()
 
-        #expect(await connection.closed.kind == .closedLocally)
+        #expect(try await connection.closed.kind == .closedLocally)
     }
 }

@@ -138,7 +138,7 @@ private struct PermissionHarness {
         harness.connection.gate.open()
         try #require(await harness.connection.waitUntilExited())
         await harness.connection.close()
-        _ = await harness.connection.client.closed
+        _ = try await harness.connection.client.closed
 
         #expect(await harness.log.events == [notificationFrame, responseFrame])
         await harness.agent.close()

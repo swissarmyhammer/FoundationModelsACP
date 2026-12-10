@@ -303,8 +303,11 @@ final class RoleConnectionCore<Role: Sendable>: Sendable {
 
     /// Waits until the connection closed, and gives the reason. See
     /// `Connection.closed`.
+    ///
+    /// - Throws: `CancellationError` when the waiting task is cancelled
+    ///   before the reason comes.
     var closed: ConnectionCloseReason {
-        get async { await connection.closed }
+        get async throws { try await connection.closed }
     }
 }
 

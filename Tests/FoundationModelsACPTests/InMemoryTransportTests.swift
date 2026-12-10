@@ -137,7 +137,7 @@ private func collectMessages(from transport: some ACPTransport) async throws -> 
     #expect(received == [.object(["a": .number(1)])])
 }
 
-@Test func closingTheClientConnectionEndsTheAgentConnection() async {
+@Test func closingTheClientConnectionEndsTheAgentConnection() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
     let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) { _ in StubAgent() }
     let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in HandshakeClient() }
@@ -148,7 +148,7 @@ private func collectMessages(from transport: some ACPTransport) async throws -> 
 
     await client.close()
 
-    let reason = await agent.closed
+    let reason = try await agent.closed
     guard case .endOfInput = reason else {
         Issue.record("expected endOfInput, got \(reason)")
         return

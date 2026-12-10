@@ -398,7 +398,7 @@ private final class RawAgentPeer {
             ElicitationRecordingClient(served: served.continuation)
         }
         self.client = client
-        finishStream(served.continuation) { _ = await client.closed }
+        finishStream(served.continuation) { _ = try await client.closed }
     }
 
     /// Starts one call of the client in a new task.

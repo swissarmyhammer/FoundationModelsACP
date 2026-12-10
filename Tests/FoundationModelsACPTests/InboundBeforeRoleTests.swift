@@ -146,7 +146,7 @@ private func makeAgentCore(
         try #require(await iterator.next() == .readLoopWaits)
 
         await core.close()
-        guard case .closedLocally = await core.closed else {
+        guard case .closedLocally = try await core.closed else {
             Issue.record("the close reason is not closedLocally")
             return
         }

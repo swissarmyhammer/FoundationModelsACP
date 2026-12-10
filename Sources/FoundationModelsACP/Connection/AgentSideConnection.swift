@@ -355,9 +355,14 @@ public final class AgentSideConnection: Sendable {
     ///
     /// ```swift
     /// Task {
-    ///     let reason = await connection.closed
-    ///     // Log the reason. Finish the streams, stop the tools, and save
-    ///     // the sessions.
+    ///     do {
+    ///         let reason = try await connection.closed
+    ///         // Log the reason. Finish the streams, stop the tools, and
+    ///         // save the sessions.
+    ///     } catch {
+    ///         // The task was cancelled before the close. The connection
+    ///         // is still open.
+    ///     }
     /// }
     /// ```
     ///
@@ -372,10 +377,18 @@ public final class AgentSideConnection: Sendable {
     /// release its state with no race against a handler that still runs.
     ///
     /// Do not wait for this value in an agent method: the value waits for
-    /// that method to end. The wait does not stop when the waiting task is
-    /// cancelled.
+    /// that method to end.
+    ///
+    /// A cancel of the waiting task ends only its own wait: the wait throws
+    /// `CancellationError` at once, the connection stays open, and each other
+    /// waiter still gets the reason. A task that is cancelled when it starts
+    /// to wait gets `CancellationError`, also when the connection already
+    /// closed.
+    ///
+    /// - Throws: `CancellationError` when the waiting task is cancelled
+    ///   before the reason comes. No other error.
     public var closed: ConnectionCloseReason {
-        get async { await core.closed }
+        get async throws { try await core.closed }
     }
 
     // MARK: - Deferred post-response work

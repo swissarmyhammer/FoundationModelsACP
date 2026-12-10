@@ -43,10 +43,7 @@ import Testing
         }
         // When the agent side closes, no cancel comes after it. The end of the
         // stream then ends the wait below.
-        Task {
-            _ = await agent.closed
-            cancelled.finish()
-        }
+        finishStream(cancelled) { _ = try await agent.closed }
 
         try await send(notificationEnvelope(method: Self.cancelMethod, params: Self.malformedCancelParams), over: clientEnd)
         try await send(

@@ -809,10 +809,18 @@ public actor Connection {
     /// the handlers use, with no race against a handler that still runs.
     ///
     /// Do not wait for this value in an inbound handler: the value waits for
-    /// that handler to end. The wait does not stop when the waiting task is
-    /// cancelled.
+    /// that handler to end.
+    ///
+    /// A cancel of the waiting task ends only its own wait: the wait throws
+    /// `CancellationError` at once, the connection stays open, and each other
+    /// waiter still gets the reason. A task that is cancelled when it starts
+    /// to wait gets `CancellationError`, also when the connection already
+    /// closed.
+    ///
+    /// - Throws: `CancellationError` when the waiting task is cancelled
+    ///   before the reason comes. No other error.
     public nonisolated var closed: ConnectionCloseReason {
-        get async { await closeSignal.wait() }
+        get async throws { try await closeSignal.wait() }
     }
 
     // MARK: - Read loop

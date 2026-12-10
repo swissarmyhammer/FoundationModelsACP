@@ -182,10 +182,7 @@ private final class SessionManagingAgent: Agent {
         // connection does not cancel it. This task cancels that work when the
         // connection closes. Thus the work also ends when a test fails before
         // it closes the session.
-        Task {
-            _ = await connection.closed
-            await registry.cancelAllWork()
-        }
+        onEnd(of: { _ = try await connection.closed }) { await registry.cancelAllWork() }
     }
 
     func initialize(_ params: InitializeRequest) async throws -> InitializeResponse {

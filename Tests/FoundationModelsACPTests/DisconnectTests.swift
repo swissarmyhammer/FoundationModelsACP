@@ -154,14 +154,14 @@ import FoundationModelsACP
     // task finishes the stream after the close reason comes. Thus the wait
     // below also ends when the connection closes but does not call `onClose`.
     let finisher = Task {
-        _ = await client.closed
-        closed.continuation.finish()
+        defer { closed.continuation.finish() }
+        _ = try await client.closed
     }
     agentEnd.close()
 
     var iterator = closed.stream.makeAsyncIterator()
     try #require(await iterator.next() != nil)
-    await finisher.value
+    try await finisher.value
 }
 
 // MARK: - Timeout

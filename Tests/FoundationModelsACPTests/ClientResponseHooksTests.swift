@@ -179,7 +179,7 @@ private struct ConnectedPair {
         gate.continuation.finish()
         var discardedIterator = discarded.stream.makeAsyncIterator()
         _ = try #require(await discardedIterator.next())
-        _ = await pair.client.closed
+        _ = try await pair.client.closed
 
         #expect(discards.value == oneDiscardCall)
         #expect(!run.isSet)

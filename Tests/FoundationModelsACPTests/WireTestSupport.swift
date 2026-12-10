@@ -1,5 +1,6 @@
 import Foundation
 import Synchronization
+import Testing
 
 @testable import FoundationModelsACP
 
@@ -208,20 +209,48 @@ extension AsyncStream.Iterator where Element == SessionStreamEvent {
 /// Finishes a stream when an event occurs.
 ///
 /// A test uses it to end the wait of a stream iterator when a connection
-/// closes. For example, give `{ _ = await connection.closed }` as `event`.
-/// Then a wait for an item that never comes ends when the connection
-/// closes. The function uses no clock.
+/// closes. For example, give `{ _ = try await connection.closed }` as
+/// `event`. Then a wait for an item that never comes ends when the
+/// connection closes. The function uses no clock.
+///
+/// The stream also finishes when the wait for `event` throws. See
+/// `onEnd(of:run:)`.
 ///
 /// - Parameters:
 ///   - continuation: The continuation of the stream to finish.
 ///   - event: Returns when the event occurs.
 func finishStream<Element: Sendable>(
     _ continuation: AsyncStream<Element>.Continuation,
-    after event: @escaping @Sendable () async -> Void
+    after event: @escaping @Sendable () async throws -> Void
+) {
+    onEnd(of: event) { continuation.finish() }
+}
+
+/// Runs `action` in a new task when the wait for `event` ends.
+///
+/// A test uses it to stop work when a connection closes. For example, give
+/// `{ _ = try await connection.closed }` as `event`. The function uses no
+/// clock.
+///
+/// Nobody cancels the new task, so the wait ends only with the event. When
+/// the wait throws all the same, such as with the `CancellationError` of a
+/// cancel, the error is an issue of the current test, and `action` still
+/// runs, so that no wait of the test stays suspended.
+///
+/// - Parameters:
+///   - event: Returns when the event occurs.
+///   - action: The work to run after the wait for `event` ended.
+func onEnd(
+    of event: @escaping @Sendable () async throws -> Void,
+    run action: @escaping @Sendable () async -> Void
 ) {
     Task {
-        await event()
-        continuation.finish()
+        defer { await action() }
+        do {
+            try await event()
+        } catch {
+            Issue.record(error, "The wait for the event ended before the event.")
+        }
     }
 }
 

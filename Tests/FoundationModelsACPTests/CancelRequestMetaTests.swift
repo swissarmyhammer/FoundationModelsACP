@@ -164,7 +164,7 @@ private struct IdleAgent: Agent {
         let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in
             CancelProbeClient(events: events.continuation)
         }
-        finishStream(events.continuation) { _ = await client.closed }
+        finishStream(events.continuation) { _ = try await client.closed }
         let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) { _ in IdleAgent() }
         return EndToEnd(agent: agent, client: client, events: events.stream)
     }
@@ -182,7 +182,7 @@ private struct IdleAgent: Agent {
         let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in
             CancelProbeClient(events: events.continuation)
         }
-        finishStream(events.continuation) { _ = await client.closed }
+        finishStream(events.continuation) { _ = try await client.closed }
         return (client, agentEnd, events.stream)
     }
 
@@ -476,7 +476,7 @@ private struct IdleAgent: Agent {
         agentEnd.close()
 
         #expect(await iterator.next() == .cancelled("wait-close", nil, byPeer: false))
-        guard case .endOfInput = await client.closed else {
+        guard case .endOfInput = try await client.closed else {
             Issue.record("expected the close reason endOfInput")
             return
         }

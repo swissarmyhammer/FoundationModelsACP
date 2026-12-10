@@ -158,10 +158,7 @@ private final class PromptLifecycleAgent: Agent {
             // The close of the connection cancels the turn. Thus a turn that
             // waits for a cancel ends also when a test fails before it sends
             // `session/cancel`.
-            Task { [connection] in
-                _ = await connection.closed
-                task.cancel()
-            }
+            onEnd(of: { [connection] in _ = try await connection.closed }) { task.cancel() }
         }
         return PromptResponse(messageId: messageId)
     }

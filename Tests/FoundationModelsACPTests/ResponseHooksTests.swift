@@ -414,7 +414,7 @@ private struct QuietClient: Client {
         // `closed` comes only after each inbound task and its deferred work
         // ended. The child task of the handler is still alive then.
         await agent.close()
-        _ = await agent.closed
+        _ = try await agent.closed
         #expect(!probe.handlerCapture.isAlive)
     }
 

@@ -65,20 +65,14 @@ private final class RoleRecorder: Sendable {
     ///
     /// - Parameter connection: The agent side to watch.
     func finish(whenClosed connection: AgentSideConnection) {
-        Task { [self] in
-            _ = await connection.closed
-            finish()
-        }
+        onEnd(of: { _ = try await connection.closed }) { [self] in finish() }
     }
 
     /// Ends the waits of this recorder when `connection` closes.
     ///
     /// - Parameter connection: The client side to watch.
     func finish(whenClosed connection: ClientSideConnection) {
-        Task { [self] in
-            _ = await connection.closed
-            finish()
-        }
+        onEnd(of: { _ = try await connection.closed }) { [self] in finish() }
     }
 
     /// Waits until the named handler has been invoked at least once, or

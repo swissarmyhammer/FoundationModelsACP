@@ -128,10 +128,7 @@ private struct HookHarness {
         // The close of the client ends the stream of observations. Then a
         // test that waits for a handler that never starts does not stay
         // suspended after the connection closed.
-        Task {
-            _ = await client.closed
-            observed.continuation.finish()
-        }
+        finishStream(observed.continuation) { _ = try await client.closed }
         return HookHarness(
             client: client,
             agentEnd: agentEnd,
