@@ -26,7 +26,10 @@ import FoundationModelsACP
 /// The reader skips `event_msg` and `turn_context` records and the token
 /// records with no count, because they repeat the response items or are
 /// state. It skips and counts each other record and item that it does not
-/// know, and each line that is not JSON.
+/// know, and each line that is not JSON. An `apply_patch` text that is not
+/// a Codex patch keeps its text as a text content of the tool call, and the
+/// reader counts it with the kind `apply_patch:<reason>`, the
+/// ``CodexPatch/ReadError/kind`` of the error.
 ///
 /// The wire id of a message is `codex-<line>`, the place of its line in the
 /// file, so two reads of the same file give the same ids.
@@ -234,15 +237,12 @@ extension CodexSessionReader {
     /// - Parameters:
     ///   - patch: The text of the `apply_patch` call.
     ///   - cwd: The working directory of the session, or `nil`.
-    /// - Returns: The diff, or `nil` when the text is not a Codex patch,
-    ///   names no file, or has a relative path and there is no `cwd`. The
-    ///   tool call then has no diff, as for any input the reader cannot
-    ///   read.
-    static func patchDiff(_ patch: String, cwd: String?) -> ToolCallContent? {
-        guard let sections = try? CodexPatch(cwd: cwd).sections(of: patch), !sections.isEmpty else {
-            return nil
-        }
-        return GitPatchSection.diff(of: sections)
+    /// - Returns: The diff.
+    /// - Throws: A ``CodexPatch/ReadError`` when the text is not a Codex
+    ///   patch, names no file, or has a relative path and there is no
+    ///   `cwd`.
+    static func patchDiff(_ patch: String, cwd: String?) throws(CodexPatch.ReadError) -> ToolCallContent {
+        GitPatchSection.diff(of: try CodexPatch(cwd: cwd).sections(of: patch))
     }
 
     /// The text of the output of a tool call, and `true` when the call
@@ -277,14 +277,28 @@ extension CodexSessionReader {
 /// or a `+`, blank lines and `*** End of File` lines.
 struct CodexPatch {
     /// The error of a text that is not a Codex patch.
-    enum ReadError: Error {
+    enum ReadError: Error, Equatable {
         /// The text does not start with `*** Begin Patch` and end with
         /// `*** End Patch`.
         case noEnvelope
+        /// The text has no file.
+        case noFile
         /// The line is not a line of the format at its place.
         case unexpectedLine(String)
         /// The path is relative, and the session has no working directory.
         case relativePath(String)
+
+        /// The skipped kind of the error: `apply_patch:<reason>`.
+        var kind: String {
+            let reason =
+                switch self {
+                case .noEnvelope: "no-envelope"
+                case .noFile: "no-file"
+                case .unexpectedLine: "unexpected-line"
+                case .relativePath: "relative-path"
+                }
+            return "apply_patch:" + reason
+        }
     }
 
     /// What a file section of the patch does.
@@ -364,21 +378,26 @@ struct CodexPatch {
     ///
     /// - Parameter patch: The text of the `apply_patch` call.
     /// - Returns: The sections.
-    /// - Throws: A ``ReadError`` when the text is not a Codex patch.
-    func sections(of patch: String) throws -> [GitPatchSection] {
+    /// - Throws: A ``ReadError`` when the text is not a Codex patch or
+    ///   names no file.
+    func sections(of patch: String) throws(ReadError) -> [GitPatchSection] {
         let lines = patch.trimmingCharacters(in: .whitespacesAndNewlines)
             .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         guard lines.count > 1, lines.first == Self.beginPatch, lines.last == Self.endPatch else {
             throw ReadError.noEnvelope
         }
-        let files = try lines.dropFirst().dropLast().reduce(into: [OpenFile]()) { files, line in
+        var files: [OpenFile] = []
+        for line in lines.dropFirst().dropLast() {
             try Self.read(line, into: &files)
+        }
+        guard !files.isEmpty else {
+            throw ReadError.noFile
         }
         return try files.map(section)
     }
 
     /// Reads one line between `*** Begin Patch` and `*** End Patch`.
-    static func read(_ line: String, into files: inout [OpenFile]) throws {
+    static func read(_ line: String, into files: inout [OpenFile]) throws(ReadError) {
         if let header = fileHeaders.first(where: { line.hasPrefix($0.prefix) }) {
             files.append(OpenFile(kind: header.kind, path: String(line.dropFirst(header.prefix.count))))
             return
@@ -390,7 +409,7 @@ struct CodexPatch {
     }
 
     /// The section of one file.
-    func section(_ file: OpenFile) throws -> GitPatchSection {
+    func section(_ file: OpenFile) throws(ReadError) -> GitPatchSection {
         let path = try absolute(file.path)
         switch file.kind {
         case .add:
@@ -401,7 +420,8 @@ struct CodexPatch {
         case .update:
             let hasFirstHeader = file.body.first.map { $0.hasPrefix(Self.hunkHeader) } ?? true
             let hunkLines = hasFirstHeader ? file.body : [Self.hunkHeader] + file.body
-            let operation = try file.moveTo.map { GitPatchSection.Operation.move(from: path, to: try absolute($0)) } ?? .modify(path)
+            let operation: GitPatchSection.Operation =
+                if let moveTo = file.moveTo { .move(from: path, to: try absolute(moveTo)) } else { .modify(path) }
             return GitPatchSection(operation: operation, hunkLines: hunkLines)
         }
     }
@@ -410,7 +430,7 @@ struct CodexPatch {
     /// in the working directory. The read joins the two strings as they
     /// are, because a `URL` gives the decomposed form of a character such
     /// as `é`, and the path would then differ from the path of the file.
-    func absolute(_ path: String) throws -> String {
+    func absolute(_ path: String) throws(ReadError) -> String {
         let trimmed = path.trimmingCharacters(in: .whitespaces)
         if trimmed.hasPrefix(Self.pathSeparator) { return trimmed }
         guard let cwd else { throw ReadError.relativePath(trimmed) }
@@ -491,6 +511,18 @@ extension CodexSessionReader {
             }
         }
 
+        /// The content of an `apply_patch` call: its diff, or its text as
+        /// it is when the text is not a Codex patch. The reader counts that
+        /// text with the kind of the error.
+        mutating func patchContent(_ patch: String) -> ToolCallContent {
+            do {
+                return try CodexSessionReader.patchDiff(patch, cwd: meta.cwd)
+            } catch {
+                skipped.skip(error.kind)
+            }
+            return .content(Content(content: .text(TextContent(text: patch))))
+        }
+
         mutating func readItem(_ item: Record, line: Int) {
             let id = "codex-\(line)"
             let itemType = (item["type"] as? String) ?? "unknown"
@@ -539,10 +571,7 @@ extension CodexSessionReader {
                 let name = (item["name"] as? String) ?? "tool"
                 let input = (item["input"] as? String) ?? ""
                 let tool = CodexSessionReader.tool(name: name, input: [:])
-                var content: [ToolCallContent] = []
-                if name == "apply_patch", let diff = CodexSessionReader.patchDiff(input, cwd: meta.cwd) {
-                    content.append(diff)
-                }
+                let content = name == "apply_patch" ? [patchContent(input)] : []
                 let detail = name == "apply_patch" ? nil : input
                 emit(ImportSupport.toolCallStart(id: callID, title: ImportSupport.toolTitle(name: name, detail: detail), kind: tool.kind, content: content))
             case "local_shell_call":

@@ -185,16 +185,83 @@ enum GitPatchProbe {
         #expect(diff.patch?.text == "diff --git /work/cli/my notes.txt /work/cli/my notes.txt\n--- /work/cli/my notes.txt\t\n+++ /dev/null\n")
     }
 
-    @Test func aLineThatIsNotAPatchLineGivesNoDiff() {
-        #expect(CodexSessionReader.patchDiff("*** Begin Patch\n*** Add File: a.txt\nno plus\n*** End Patch\n", cwd: Self.cwd) == nil)
+    @Test func aPatchWithNoEnvelopeIsAnError() {
+        #expect(throws: CodexPatch.ReadError.noEnvelope) {
+            try CodexSessionReader.patchDiff("*** Begin Patch\n*** Add File: a.txt\n+one\n", cwd: Self.cwd)
+        }
     }
 
-    @Test func aPatchWithNoEndPatchLineGivesNoDiff() {
-        #expect(CodexSessionReader.patchDiff("*** Begin Patch\n*** Add File: a.txt\n+one\n", cwd: Self.cwd) == nil)
+    @Test func aLineThatIsNotAPatchLineIsAnError() {
+        #expect(throws: CodexPatch.ReadError.unexpectedLine("no plus")) {
+            try CodexSessionReader.patchDiff("*** Begin Patch\n*** Add File: a.txt\nno plus\n*** End Patch\n", cwd: Self.cwd)
+        }
     }
 
-    @Test func aRelativePathWithNoWorkingDirectoryGivesNoDiff() {
-        #expect(CodexSessionReader.patchDiff("*** Begin Patch\n*** Add File: a.txt\n+one\n*** End Patch\n", cwd: nil) == nil)
+    @Test func aRelativePathWithNoWorkingDirectoryIsAnError() {
+        #expect(throws: CodexPatch.ReadError.relativePath("a.txt")) {
+            try CodexSessionReader.patchDiff("*** Begin Patch\n*** Add File: a.txt\n+one\n*** End Patch\n", cwd: nil)
+        }
+    }
+
+    @Test func aPatchWithNoFileIsAnError() {
+        #expect(throws: CodexPatch.ReadError.noFile) {
+            try CodexSessionReader.patchDiff("*** Begin Patch\n*** End Patch\n", cwd: Self.cwd)
+        }
+    }
+}
+
+/// An `apply_patch` call of a Codex session whose text is not a Codex
+/// patch: the tool call keeps the text, and the reader records it.
+@Suite struct CodexUnreadablePatchTests {
+    /// The content of the one tool call of a session with one
+    /// `apply_patch` call, and the skipped kinds of the read.
+    static func read(_ patch: String, cwd: String?) throws -> (content: [ToolCallContent], skippedKinds: [String: Int]) {
+        var metaPayload: [String: Any] = ["id": "s"]
+        metaPayload["cwd"] = cwd
+        let meta: [String: Any] = ["timestamp": "2026-11-02T09:00:00Z", "type": "session_meta", "payload": metaPayload]
+        let call: [String: Any] = [
+            "timestamp": "2026-11-02T09:00:01Z", "type": "response_item",
+            "payload": ["type": "custom_tool_call", "name": "apply_patch", "input": patch, "call_id": "call_patch"],
+        ]
+        let lines = try [meta, call].map { String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self) }
+        let session = try CodexSessionReader().readWhole(Data(lines.joined(separator: "\n").utf8))
+        let toolCall = try #require(session.updates.compactMap { update -> ToolCallUpdate? in
+            if case .toolCallUpdate(let call) = update { call } else { nil }
+        }.first)
+        let content: [ToolCallContent]? = if case .value(let value) = toolCall.content { value } else { nil }
+        return (try #require(content), session.skippedKinds)
+    }
+
+    static func text(_ patch: String) -> [ToolCallContent] {
+        [.content(Content(content: .text(TextContent(text: patch))))]
+    }
+
+    static let noEnvelope = "*** Add File: a.txt\n+one\n"
+    static let unexpectedLine = "*** Begin Patch\n*** Add File: a.txt\nno plus\n*** End Patch\n"
+    static let relativePath = "*** Begin Patch\n*** Add File: a.txt\n+one\n*** End Patch\n"
+
+    @Test func aPatchWithNoEnvelopeKeepsItsText() throws {
+        #expect(try Self.read(Self.noEnvelope, cwd: "/w").content == Self.text(Self.noEnvelope))
+    }
+
+    @Test func aPatchWithNoEnvelopeIsRecorded() throws {
+        #expect(try Self.read(Self.noEnvelope, cwd: "/w").skippedKinds == ["apply_patch:no-envelope": 1])
+    }
+
+    @Test func aPatchWithAnUnexpectedLineKeepsItsText() throws {
+        #expect(try Self.read(Self.unexpectedLine, cwd: "/w").content == Self.text(Self.unexpectedLine))
+    }
+
+    @Test func aPatchWithAnUnexpectedLineIsRecorded() throws {
+        #expect(try Self.read(Self.unexpectedLine, cwd: "/w").skippedKinds == ["apply_patch:unexpected-line": 1])
+    }
+
+    @Test func aPatchWithARelativePathAndNoWorkingDirectoryKeepsItsText() throws {
+        #expect(try Self.read(Self.relativePath, cwd: nil).content == Self.text(Self.relativePath))
+    }
+
+    @Test func aPatchWithARelativePathAndNoWorkingDirectoryIsRecorded() throws {
+        #expect(try Self.read(Self.relativePath, cwd: nil).skippedKinds == ["apply_patch:relative-path": 1])
     }
 }
 
