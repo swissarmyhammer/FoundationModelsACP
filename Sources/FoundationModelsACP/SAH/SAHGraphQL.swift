@@ -262,9 +262,10 @@ extension SAH.GraphQL {
         /// The session of the call, or `nil`.
         ///
         /// For a ``Group`` with the scope ``Scope/sessionFolder``, the
-        /// session selects the folder, and the server refuses a call with no
-        /// session. A group with the scope ``Scope/server`` accepts a call
-        /// with no session.
+        /// session selects the folder. A call with no session reaches only
+        /// the server-scope groups. A field of a session-scope group in such
+        /// a call is refused with the error code `SESSION_REQUIRED`; its
+        /// correction names the session that the call needs.
         public var sessionId: SessionId?
 
         /// The GraphQL document, as text.
@@ -360,9 +361,10 @@ extension SAH.GraphQL {
         /// The session of the call, or `nil`.
         ///
         /// For a ``Group`` with the scope ``Scope/sessionFolder``, the
-        /// session selects the folder, and the server refuses a call with no
-        /// session. A group with the scope ``Scope/server`` accepts a call
-        /// with no session.
+        /// session selects the folder. A call with no session reaches only
+        /// the server-scope groups. A field of a session-scope group in such
+        /// a call is refused with the error code `SESSION_REQUIRED`; its
+        /// correction names the session that the call needs.
         public var sessionId: SessionId?
 
         /// The GraphQL document, as text.
