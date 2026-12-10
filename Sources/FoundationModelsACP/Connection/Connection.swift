@@ -548,7 +548,7 @@ public actor Connection {
     ///     failures — never stdout.
     ///   - requestTimeLimit: How long each outbound request that gives no
     ///     `timeout` of its own waits for its response. Long-lived calls like
-    ///     `session/request_permission` need `.none`, or a limit long enough
+    ///     `session/request_permission` need `.noLimit`, or a limit long enough
     ///     for a person to answer.
     ///   - requestHandler: Handles inbound requests; when `nil`, every request
     ///     is answered with `-32601` method-not-found.
@@ -1277,7 +1277,7 @@ public actor Connection {
     ///
     /// - Parameters:
     ///   - id: The pending entry to reject when the timeout fires.
-    ///   - limit: The time limit of the request. `.none` schedules nothing.
+    ///   - limit: The time limit of the request. `.noLimit` schedules nothing.
     /// - Returns: The scheduled timeout task, or `nil` for `.none`.
     private func makeTimeoutTask(
         for id: RequestId,

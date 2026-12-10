@@ -41,7 +41,7 @@ public final class AgentSideConnection: Sendable {
     ///   - requestTimeLimit: How long each outbound request that gives no
     ///     time limit of its own waits for its response.
     ///     `requestPermission` and `createElicitation` wait for a person, so
-    ///     they need `.none`, or a limit long enough for a person to answer.
+    ///     they need `.noLimit`, or a limit long enough for a person to answer.
     ///   - factory: Builds the agent from this connection.
     public init(
         stream: any ACPTransport,

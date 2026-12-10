@@ -225,11 +225,11 @@ import Testing
         let capture = CapturingTransport(underlying: rawAgentEnd)
         let agentConn = await AgentSideConnection(
             stream: capture,
-            requestTimeLimit: .none
+            requestTimeLimit: .noLimit
         ) { conn in GoldenSessionAgent(connection: conn) }
         let client = await ClientSideConnection(
             stream: clientEnd,
-            requestTimeLimit: .none
+            requestTimeLimit: .noLimit
         ) { _ in GoldenSessionClient() }
         // The two closes run also when the test body throws or returns
         // early. A second close has no effect, so the closes before the

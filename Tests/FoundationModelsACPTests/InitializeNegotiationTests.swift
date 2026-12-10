@@ -80,8 +80,8 @@ private func initializeClosingOnFailure(_ client: ClientSideConnection) async th
     @Test
     func initializeRoundTripsOverInMemoryTransportWithNegotiatedInfoAndCapabilities() async throws {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let agentConn = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { _ in NegotiatingAgent() }
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in HandshakeClient() }
+        let agentConn = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) { _ in NegotiatingAgent() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in HandshakeClient() }
         // The two closes run also when the test body throws.
         defer {
             await agentConn.close()
@@ -119,7 +119,7 @@ private func initializeClosingOnFailure(_ client: ClientSideConnection) async th
     @Test
     func protocolVersion2IsSentOnTheWire() async throws {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in HandshakeClient() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in HandshakeClient() }
         // The closes run also when the test body throws or returns early.
         defer {
             await client.close()
@@ -155,7 +155,7 @@ private func initializeClosingOnFailure(_ client: ClientSideConnection) async th
     @Test
     func agentAnsweringADifferentProtocolVersionThrowsAClearMismatchError() async throws {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in HandshakeClient() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in HandshakeClient() }
         // The closes run also when the test body throws.
         defer {
             await client.close()
@@ -199,7 +199,7 @@ private func initializeClosingOnFailure(_ client: ClientSideConnection) async th
         // v2-only means any deviation from what was sent is unservable, not
         // merely a "lower version" special case.
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in HandshakeClient() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in HandshakeClient() }
         // The closes run also when the test body throws.
         defer {
             await client.close()

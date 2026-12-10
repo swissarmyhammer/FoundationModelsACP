@@ -430,9 +430,9 @@ private let selectConfigOption = SessionConfigOption(
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         let agentConn = await AgentSideConnection(
             stream: agentEnd,
-            requestTimeLimit: .none
+            requestTimeLimit: .noLimit
         ) { conn in SessionManagingAgent(connection: conn) }
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in PassiveClient() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in PassiveClient() }
         defer {
             await agentConn.close()
             await client.close()
@@ -451,9 +451,9 @@ private let selectConfigOption = SessionConfigOption(
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         let agentConn = await AgentSideConnection(
             stream: agentEnd,
-            requestTimeLimit: .none
+            requestTimeLimit: .noLimit
         ) { conn in SessionManagingAgent(connection: conn) }
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in PassiveClient() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in PassiveClient() }
         defer {
             await agentConn.close()
             await client.close()
@@ -473,10 +473,10 @@ private let selectConfigOption = SessionConfigOption(
     @Test
     func resumeSessionWithReplayFromStartReplaysTheFullHistoryInOrder() async throws {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let agentConn = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { conn in
+        let agentConn = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) { conn in
             SessionManagingAgent(connection: conn, initialConfigOptions: [primaryConfigOption])
         }
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in PassiveClient() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in PassiveClient() }
         defer {
             await agentConn.close()
             await client.close()
@@ -521,10 +521,10 @@ private let selectConfigOption = SessionConfigOption(
     @Test
     func resumeSessionWithoutReplayFromSendsNoUpdates() async throws {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let agentConn = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { conn in
+        let agentConn = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) { conn in
             SessionManagingAgent(connection: conn, initialConfigOptions: [primaryConfigOption])
         }
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in PassiveClient() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in PassiveClient() }
         defer {
             await agentConn.close()
             await client.close()
@@ -564,9 +564,9 @@ private let selectConfigOption = SessionConfigOption(
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         let agentConn = await AgentSideConnection(
             stream: agentEnd,
-            requestTimeLimit: .none
+            requestTimeLimit: .noLimit
         ) { conn in SessionManagingAgent(connection: conn) }
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in PassiveClient() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in PassiveClient() }
         defer {
             await agentConn.close()
             await client.close()
@@ -594,9 +594,9 @@ private let selectConfigOption = SessionConfigOption(
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         let agentConn = await AgentSideConnection(
             stream: agentEnd,
-            requestTimeLimit: .none
+            requestTimeLimit: .noLimit
         ) { conn in SessionManagingAgent(connection: conn) }
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in PassiveClient() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in PassiveClient() }
         defer {
             await agentConn.close()
             await client.close()
@@ -618,9 +618,9 @@ private let selectConfigOption = SessionConfigOption(
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         let agentConn = await AgentSideConnection(
             stream: agentEnd,
-            requestTimeLimit: .none
+            requestTimeLimit: .noLimit
         ) { conn in SessionManagingAgent(connection: conn) }
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in PassiveClient() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in PassiveClient() }
         defer {
             await agentConn.close()
             await client.close()
@@ -654,9 +654,9 @@ private let selectConfigOption = SessionConfigOption(
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         let agentConn = await AgentSideConnection(
             stream: agentEnd,
-            requestTimeLimit: .none
+            requestTimeLimit: .noLimit
         ) { conn in SessionManagingAgent(connection: conn) }
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in PassiveClient() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in PassiveClient() }
         defer {
             await agentConn.close()
             await client.close()
@@ -686,9 +686,9 @@ private let selectConfigOption = SessionConfigOption(
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         let agentConn = await AgentSideConnection(
             stream: agentEnd,
-            requestTimeLimit: .none
+            requestTimeLimit: .noLimit
         ) { conn in SessionManagingAgent(connection: conn) }
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in PassiveClient() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in PassiveClient() }
         defer {
             await agentConn.close()
             await client.close()
@@ -706,9 +706,9 @@ private let selectConfigOption = SessionConfigOption(
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         let agentConn = await AgentSideConnection(
             stream: agentEnd,
-            requestTimeLimit: .none
+            requestTimeLimit: .noLimit
         ) { conn in SessionManagingAgent(connection: conn) }
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in PassiveClient() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in PassiveClient() }
         defer {
             await agentConn.close()
             await client.close()
@@ -736,9 +736,9 @@ private let selectConfigOption = SessionConfigOption(
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         let agentConn = await AgentSideConnection(
             stream: agentEnd,
-            requestTimeLimit: .none
+            requestTimeLimit: .noLimit
         ) { _ in SessionBaselineOnlyAgent() }
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in PassiveClient() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in PassiveClient() }
         defer {
             await agentConn.close()
             await client.close()
@@ -758,10 +758,10 @@ private let selectConfigOption = SessionConfigOption(
     @Test
     func setSessionConfigOptionRoundTripsAndEmitsConfigOptionUpdateForEachCategory() async throws {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let agentConn = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { conn in
+        let agentConn = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) { conn in
             SessionManagingAgent(connection: conn, initialConfigOptions: fourCategoryConfigOptions)
         }
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in PassiveClient() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in PassiveClient() }
         defer {
             await agentConn.close()
             await client.close()
@@ -796,10 +796,10 @@ private let selectConfigOption = SessionConfigOption(
         // that branch directly, alongside — not in place of — the existing
         // test.
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let agentConn = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { conn in
+        let agentConn = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) { conn in
             SessionManagingAgent(connection: conn, initialConfigOptions: [selectConfigOption])
         }
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in PassiveClient() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in PassiveClient() }
         defer {
             await agentConn.close()
             await client.close()
@@ -841,10 +841,10 @@ private let selectConfigOption = SessionConfigOption(
     @Test
     func setSessionConfigOptionOnAnUnknownOptionFails() async throws {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let agentConn = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { conn in
+        let agentConn = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) { conn in
             SessionManagingAgent(connection: conn, initialConfigOptions: [primaryConfigOption])
         }
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in PassiveClient() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in PassiveClient() }
         defer {
             await agentConn.close()
             await client.close()

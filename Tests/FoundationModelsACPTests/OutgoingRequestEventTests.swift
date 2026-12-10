@@ -39,7 +39,7 @@ import Testing
 
     @Test(arguments: TypedCall.all)
     func successfulCallStartsThenFinishes(_ call: TypedCall) async throws {
-        let peer = await RawAgentPeer(requestTimeLimit: .none)
+        let peer = await RawAgentPeer(requestTimeLimit: .noLimit)
         defer { await peer.close() }
         var events = peer.client.subscribeToOutgoingRequests().makeAsyncIterator()
         let caller = peer.startCall { try await call.invoke($0) }
@@ -57,7 +57,7 @@ import Testing
 
     @Test(arguments: TypedCall.all)
     func failedCallStartsThenFinishes(_ call: TypedCall) async throws {
-        let peer = await RawAgentPeer(requestTimeLimit: .none)
+        let peer = await RawAgentPeer(requestTimeLimit: .noLimit)
         defer { await peer.close() }
         var events = peer.client.subscribeToOutgoingRequests().makeAsyncIterator()
         let caller = peer.startCall { try await call.invoke($0) }
@@ -73,7 +73,7 @@ import Testing
 
     @Test(arguments: TypedCall.all)
     func cancelledCallStartsThenFinishes(_ call: TypedCall) async throws {
-        let peer = await RawAgentPeer(requestTimeLimit: .none)
+        let peer = await RawAgentPeer(requestTimeLimit: .noLimit)
         defer { await peer.close() }
         var events = peer.client.subscribeToOutgoingRequests().makeAsyncIterator()
         let caller = peer.startCall { try await call.invoke($0) }
@@ -89,7 +89,7 @@ import Testing
 
     @Test(arguments: TypedCall.all)
     func callInFlightAtCloseFinishesAndTheStreamEnds(_ call: TypedCall) async throws {
-        let peer = await RawAgentPeer(requestTimeLimit: .none)
+        let peer = await RawAgentPeer(requestTimeLimit: .noLimit)
         defer { await peer.close() }
         var events = peer.client.subscribeToOutgoingRequests().makeAsyncIterator()
         let caller = peer.startCall { try await call.invoke($0) }
@@ -124,7 +124,7 @@ import Testing
     }
 
     @Test func lateSubscriberFirstGetsTheRequestsThatAreInFlight() async throws {
-        let peer = await RawAgentPeer(requestTimeLimit: .none)
+        let peer = await RawAgentPeer(requestTimeLimit: .noLimit)
         defer { await peer.close() }
         let caller = peer.startCall { _ = try await $0.logoutAuth(LogoutAuthRequest()) }
         let request = try await peer.nextRequest()
@@ -138,7 +138,7 @@ import Testing
     }
 
     @Test func everySubscriberGetsEveryEvent() async throws {
-        let peer = await RawAgentPeer(requestTimeLimit: .none)
+        let peer = await RawAgentPeer(requestTimeLimit: .noLimit)
         defer { await peer.close() }
         var first = peer.client.subscribeToOutgoingRequests().makeAsyncIterator()
         var second = peer.client.subscribeToOutgoingRequests().makeAsyncIterator()
@@ -156,7 +156,7 @@ import Testing
     }
 
     @Test func subscriptionAfterCloseEndsAtOnce() async throws {
-        let peer = await RawAgentPeer(requestTimeLimit: .none)
+        let peer = await RawAgentPeer(requestTimeLimit: .noLimit)
         defer { await peer.close() }
         await peer.client.close()
 
@@ -165,7 +165,7 @@ import Testing
     }
 
     @Test func inFlightMethodIsNilForAnUnknownRequest() async {
-        let peer = await RawAgentPeer(requestTimeLimit: .none)
+        let peer = await RawAgentPeer(requestTimeLimit: .noLimit)
         defer { await peer.close() }
         #expect(peer.client.inFlightMethod(for: .string("never-sent")) == nil)
     }
@@ -173,7 +173,7 @@ import Testing
     // MARK: - A request-scoped elicitation matches its request
 
     @Test func requestScopedElicitationMatchesTheInFlightLogin() async throws {
-        let peer = await RawAgentPeer(requestTimeLimit: .none)
+        let peer = await RawAgentPeer(requestTimeLimit: .noLimit)
         defer { await peer.close() }
         var events = peer.client.subscribeToOutgoingRequests().makeAsyncIterator()
         let caller = peer.startCall {

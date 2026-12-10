@@ -93,10 +93,10 @@ private struct ConnectedPair {
     /// - Returns: The two connected sides.
     private func connect(log: EventLog, script: @escaping PermissionScript) async -> ConnectedPair {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { _ in StubAgent() }
+        let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) { _ in StubAgent() }
         let client = await ClientSideConnection(
             stream: LoggingTransport(underlying: clientEnd, log: log),
-            requestTimeLimit: .none
+            requestTimeLimit: .noLimit
         ) {
             ScriptedPermissionClient(connection: $0, script: script)
         }

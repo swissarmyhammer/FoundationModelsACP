@@ -44,7 +44,7 @@ public final class StdioTransport: ACPTransport {
 extension ACPTransport where Self == StdioTransport {
     /// A transport bound to this process's standard input and output.
     ///
-    /// Enables `AgentSideConnection(stream: .stdio, requestTimeLimit: .none)`.
+    /// Enables `AgentSideConnection(stream: .stdio, requestTimeLimit: .noLimit)`.
     /// See ``StdioTransport`` for the stdout-is-sacred discipline every stdio
     /// agent must follow.
     public static var stdio: StdioTransport { StdioTransport() }

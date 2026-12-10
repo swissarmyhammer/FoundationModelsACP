@@ -288,7 +288,7 @@ private func nextMessage(from iterator: inout AsyncStream<Data>.Iterator) async 
     let connection = try await OpenConnection.open()
     let seen = Mutex<ACPConnectionInfo?>(nil)
 
-    let agent = await AgentSideConnection(stream: connection.transport, requestTimeLimit: .none) { agentConnection in
+    let agent = await AgentSideConnection(stream: connection.transport, requestTimeLimit: .noLimit) { agentConnection in
         seen.withLock { $0 = agentConnection.connectionInfo }
         return StubAgent()
     }
@@ -302,7 +302,7 @@ private func nextMessage(from iterator: inout AsyncStream<Data>.Iterator) async 
 @Test func theInitializeResponseReachesTheStream() async throws {
     let connection = try await OpenConnection.open()
     let streamed = try streamedConnection(of: connection.router.route(HTTPTestSupport.makeRequest("GET", connectionId: connection.id)))
-    let agent = await AgentSideConnection(stream: connection.transport, requestTimeLimit: .none) { _ in StubAgent() }
+    let agent = await AgentSideConnection(stream: connection.transport, requestTimeLimit: .noLimit) { _ in StubAgent() }
     defer { connection.transport.close() }
 
     var stream = streamed.outgoing.makeAsyncIterator()
@@ -320,7 +320,7 @@ private func nextMessage(from iterator: inout AsyncStream<Data>.Iterator) async 
         agentEnd.close()
     }
 
-    let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { _ in StubAgent() }
+    let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) { _ in StubAgent() }
 
     #expect(agent.connectionInfo == nil)
 }

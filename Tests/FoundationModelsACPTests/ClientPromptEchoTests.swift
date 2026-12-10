@@ -71,7 +71,7 @@ private struct EchoHarness {
     /// - Returns: The harness.
     static func connect() async -> EchoHarness {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in HandshakeClient() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in HandshakeClient() }
         return EchoHarness(client: client, agentEnd: agentEnd, reader: WireReader(agentEnd))
     }
 

@@ -311,10 +311,10 @@ private let repetitionsForOrderingRaceDetection = 500
         clientFactory: @escaping @Sendable (ClientSideConnection) -> any Client = { _ in PassiveClient() }
     ) async throws -> (agentConn: AgentSideConnection, client: ClientSideConnection, session: SessionId) {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let agentConn = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { conn in
+        let agentConn = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) { conn in
             PromptLifecycleAgent(connection: conn, script: script, stopReason: stopReason)
         }
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none, clientFactory)
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit, clientFactory)
         do {
             let session = try await client.newSession(NewSessionRequest(cwd: workingDirectory)).sessionId
             return (agentConn, client, session)
@@ -346,10 +346,10 @@ private let repetitionsForOrderingRaceDetection = 500
             let log = EventLog()
             let (clientEnd, rawAgentEnd) = InMemoryTransport.pair()
             let agentEnd = LoggingTransport(underlying: rawAgentEnd, log: log)
-            let agentConn = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { conn in
+            let agentConn = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) { conn in
                 PromptLifecycleAgent(connection: conn, script: .completesImmediately)
             }
-            let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in PassiveClient() }
+            let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in PassiveClient() }
             defer {
                 await agentConn.close()
                 await client.close()

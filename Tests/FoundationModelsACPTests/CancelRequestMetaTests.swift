@@ -161,11 +161,11 @@ private struct IdleAgent: Agent {
     private static func connectEndToEnd() async -> EndToEnd {
         let events = AsyncStream<ClientEvent>.makeStream()
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in
             CancelProbeClient(events: events.continuation)
         }
         finishStream(events.continuation) { _ = await client.closed }
-        let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { _ in IdleAgent() }
+        let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) { _ in IdleAgent() }
         return EndToEnd(agent: agent, client: client, events: events.stream)
     }
 
@@ -179,7 +179,7 @@ private struct IdleAgent: Agent {
     ) {
         let events = AsyncStream<ClientEvent>.makeStream()
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in
             CancelProbeClient(events: events.continuation)
         }
         finishStream(events.continuation) { _ = await client.closed }
@@ -246,7 +246,7 @@ private struct IdleAgent: Agent {
 
     @Test func cancelRequestFrameCarriesTheMeta() async throws {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { _ in IdleAgent() }
+        let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) { _ in IdleAgent() }
         defer { await agent.close() }
         defer { clientEnd.close() }
         let reader = WireReader(clientEnd)
@@ -296,7 +296,7 @@ private struct IdleAgent: Agent {
 
     @Test func cancelWithNoBoxSendsNoMetaMember() async throws {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { _ in IdleAgent() }
+        let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) { _ in IdleAgent() }
         defer { await agent.close() }
         defer { clientEnd.close() }
         let reader = WireReader(clientEnd)
@@ -317,7 +317,7 @@ private struct IdleAgent: Agent {
 
     @Test func cancelWithABoxThatHasNoMetaSendsNoMetaMember() async throws {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { _ in IdleAgent() }
+        let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) { _ in IdleAgent() }
         defer { await agent.close() }
         defer { clientEnd.close() }
         let reader = WireReader(clientEnd)

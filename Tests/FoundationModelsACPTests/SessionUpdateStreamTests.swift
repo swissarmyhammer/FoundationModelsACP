@@ -180,7 +180,7 @@ private func startPrompt(
 @Test
 func aChildSessionsUpdatesAreDeliveredWhetherOrNotTheClientSubscribedBeforeTheAnnouncement() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in MinimalClient() }
+    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in MinimalClient() }
     defer {
         await client.close()
         agentEnd.close()
@@ -205,7 +205,7 @@ func aChildSessionsUpdatesAreDeliveredWhetherOrNotTheClientSubscribedBeforeTheAn
 @Test
 func updatesDemuxAcrossInterleavedSessions() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in MinimalClient() }
+    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in MinimalClient() }
     defer {
         await client.close()
         agentEnd.close()
@@ -232,7 +232,7 @@ func updatesDemuxAcrossInterleavedSessions() async throws {
 @Test
 func lateToolCallUpdateAfterIdleStateUpdateIsDelivered() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in MinimalClient() }
+    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in MinimalClient() }
     defer {
         await client.close()
         agentEnd.close()
@@ -266,7 +266,7 @@ func lateToolCallUpdateAfterIdleStateUpdateIsDelivered() async throws {
 @Test
 func postCancelTrailingUpdatesThenCancelledStopReasonInOrder() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in MinimalClient() }
+    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in MinimalClient() }
     defer {
         await client.close()
         agentEnd.close()
@@ -305,7 +305,7 @@ func postCancelTrailingUpdatesThenCancelledStopReasonInOrder() async throws {
 @Test
 func anUpdateForASessionWithNoSubscriberDoesNotStopOtherSessions() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in MinimalClient() }
+    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in MinimalClient() }
     defer {
         await client.close()
         agentEnd.close()
@@ -331,7 +331,7 @@ func aKnownUpdateWithABadFieldTypeLogsOneWarningAndLaterUpdatesStillArrive() asy
     let client = await ClientSideConnection(
         stream: clientEnd,
         logger: log.logger,
-        requestTimeLimit: .none
+        requestTimeLimit: .noLimit
     ) { _ in MinimalClient() }
     defer {
         await client.close()
@@ -358,7 +358,7 @@ func aKnownUpdateWithABadFieldTypeLogsOneWarningAndLaterUpdatesStillArrive() asy
 @Test
 func connectionEOFFinishesAllSessionStreams() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in MinimalClient() }
+    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in MinimalClient() }
     defer {
         await client.close()
         agentEnd.close()
@@ -606,7 +606,7 @@ func routerDiscardsEveryBufferAndMarkWhenItFinishes() async {
 @Test
 func anUpdateSentBeforeTheNewSessionResponseReachesTheFirstSubscriber() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in MinimalClient() }
+    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in MinimalClient() }
     defer {
         await client.close()
         agentEnd.close()
@@ -630,7 +630,7 @@ func bufferLimitsSetOnTheConnectionMarkAnOverflowBeforeTheNewSessionResponse() a
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
     let log = LogCapture()
     let client = await ClientSideConnection(
-        stream: clientEnd, logger: log.logger, requestTimeLimit: .none, bufferLimits: oneUpdateLimits
+        stream: clientEnd, logger: log.logger, requestTimeLimit: .noLimit, bufferLimits: oneUpdateLimits
     ) { _ in MinimalClient() }
     defer {
         await client.close()
@@ -652,7 +652,7 @@ func closingASessionDiscardsItsBufferAndItsMark() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
     let client = await ClientSideConnection(
         stream: clientEnd,
-        requestTimeLimit: .none,
+        requestTimeLimit: .noLimit,
         bufferLimits: oneUpdateLimits
     ) { _ in MinimalClient() }
     defer {
@@ -681,7 +681,7 @@ func closingTheConnectionDiscardsEveryBufferAndMark() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
     let client = await ClientSideConnection(
         stream: clientEnd,
-        requestTimeLimit: .none,
+        requestTimeLimit: .noLimit,
         bufferLimits: oneUpdateLimits
     ) { _ in MinimalClient() }
     defer {
@@ -746,7 +746,7 @@ private func failedPromptMarker(id: JSONValue) -> SessionStreamEvent {
 @Test
 func theResumeMarkerComesAfterEveryEarlierUpdateAndBeforeEveryLaterUpdate() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in MinimalClient() }
+    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in MinimalClient() }
     defer {
         await client.close()
         agentEnd.close()
@@ -770,7 +770,7 @@ func theResumeMarkerComesAfterEveryEarlierUpdateAndBeforeEveryLaterUpdate() asyn
 @Test
 func anErrorResponseYieldsAFailedMarker() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in MinimalClient() }
+    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in MinimalClient() }
     defer {
         await client.close()
         agentEnd.close()
@@ -810,7 +810,7 @@ func aTimedOutRequestYieldsAFailedMarker() async throws {
 @Test
 func aCancelledRequestYieldsAFailedMarker() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in MinimalClient() }
+    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in MinimalClient() }
     defer {
         await client.close()
         agentEnd.close()
@@ -828,7 +828,7 @@ func aCancelledRequestYieldsAFailedMarker() async throws {
 @Test
 func connectionCloseYieldsAFailedMarkerBeforeTheStreamFinishes() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in MinimalClient() }
+    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in MinimalClient() }
     defer {
         await client.close()
         agentEnd.close()
@@ -847,7 +847,7 @@ func connectionCloseYieldsAFailedMarkerBeforeTheStreamFinishes() async throws {
 @Test
 func aRequestWithoutASessionIdYieldsNoMarker() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in MinimalClient() }
+    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in MinimalClient() }
     defer {
         await client.close()
         agentEnd.close()
@@ -876,7 +876,7 @@ func aRequestWithoutASessionIdYieldsNoMarker() async throws {
 @Test
 func keptUpdatesAndAMarkerReachTheFirstSubscriberInOrder() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
-    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in MinimalClient() }
+    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in MinimalClient() }
     defer {
         await client.close()
         agentEnd.close()

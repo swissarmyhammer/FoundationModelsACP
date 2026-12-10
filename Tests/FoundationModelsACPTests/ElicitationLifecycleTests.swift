@@ -113,12 +113,12 @@ private actor RecordingElicitationClient: Client {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         let agentConn = await AgentSideConnection(
             stream: agentEnd,
-            requestTimeLimit: .none
+            requestTimeLimit: .noLimit
         ) { _ in PassiveElicitationAgent() }
         let clientConn = await ClientSideConnection(
             stream: clientEnd,
             logger: logger,
-            requestTimeLimit: .none
+            requestTimeLimit: .noLimit
         ) { _ in client }
         // The two closes run also when the body throws.
         defer {

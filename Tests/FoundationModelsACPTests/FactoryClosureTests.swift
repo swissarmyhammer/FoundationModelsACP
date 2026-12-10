@@ -309,12 +309,12 @@ private final class RecordingAgent: Agent {
 func agentFactoryCapturesConnectionAndIssuesReversePermissionDuringPrompt() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()
     let recorder = RoleRecorder()
-    let agentConn = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { conn in
+    let agentConn = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) { conn in
         ReversePromptAgent(connection: conn, recorder: recorder)
     }
     let client = await ClientSideConnection(
         stream: clientEnd,
-        requestTimeLimit: .none
+        requestTimeLimit: .noLimit
     ) { _ in PermittingClient(recorder: recorder) }
     // The two closes run also when the test body throws. A close of either
     // side also ends the wait for a call below.
@@ -346,9 +346,9 @@ func clientFactoryCapturesConnectionAndDrivesAgentFromWithinSessionUpdate() asyn
     let recorder = RoleRecorder()
     let agentConn = await AgentSideConnection(
         stream: agentEnd,
-        requestTimeLimit: .none
+        requestTimeLimit: .noLimit
     ) { _ in RecordingAgent(recorder: recorder) }
-    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { conn in
+    let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { conn in
         ReactiveClient(connection: conn, recorder: recorder)
     }
     // The two closes run also when the test body throws. A close of either

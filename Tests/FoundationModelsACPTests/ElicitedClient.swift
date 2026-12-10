@@ -69,7 +69,7 @@ enum NestedScenarioRun {
         let (requests, continuation) = AsyncStream.makeStream(of: ObservedAgentRequest.self)
         let client = await ClientSideConnection(
             stream: transport,
-            requestTimeLimit: .none
+            requestTimeLimit: .noLimit
         ) { _ in ElicitedClient(requests: continuation) }
         var events = client.subscribeToAllSessions().events.makeAsyncIterator()
         do {

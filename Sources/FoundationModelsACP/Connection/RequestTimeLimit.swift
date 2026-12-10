@@ -14,7 +14,7 @@ public enum RequestTimeLimit: Hashable, Sendable {
     /// A request that waits for a person, such as
     /// `AgentSideConnection.requestPermission(_:)`, can wait for any length
     /// of time.
-    case none
+    case noLimit
 
     /// The connection fails a request with `ConnectionError.timedOut` when
     /// the peer does not reply within the given duration.

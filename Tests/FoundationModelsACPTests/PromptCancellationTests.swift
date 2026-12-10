@@ -193,7 +193,7 @@ private struct RawClientHarness {
         probe: CancellationProbe
     ) async throws -> RawClientHarness {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { connection in
+        let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) { connection in
             CancelledPromptAgent(connection: connection, point: point, probe: probe)
         }
         let harness = RawClientHarness(agent: agent, clientEnd: clientEnd, reader: WireReader(clientEnd))

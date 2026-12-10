@@ -124,7 +124,7 @@ private final class HeldWriteTransport: ACPTransport {
         await Connection(
             transport: transport,
             logger: .disabled,
-            requestTimeLimit: .none,
+            requestTimeLimit: .noLimit,
             requestHandler: nil,
             notificationHandler: nil,
             onClose: nil,

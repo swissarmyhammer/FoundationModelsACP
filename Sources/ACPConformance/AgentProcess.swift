@@ -24,7 +24,7 @@ final class AgentProcess: Sendable {
         self.recorder = recorder
         client = await ClientSideConnection(
             stream: transport,
-            requestTimeLimit: .none
+            requestTimeLimit: .noLimit
         ) { _ in ConformanceClient(recorder: recorder) }
         let events = client.subscribeToAllSessions().events
         consumer = Task {

@@ -74,7 +74,7 @@ private struct OutboundHarness {
     /// Connects a `StubAgent` to a raw client end over `InMemoryTransport`.
     static func connect() async -> OutboundHarness {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
-        let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { _ in StubAgent() }
+        let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) { _ in StubAgent() }
         return OutboundHarness(agent: agent, clientEnd: clientEnd, reader: WireReader(clientEnd))
     }
 

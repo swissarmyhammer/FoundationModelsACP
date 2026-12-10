@@ -73,7 +73,7 @@ private func makeAgentCore(
         stream: stream,
         logger: .disabled,
         logPrefix: "InboundBeforeRoleTests: ",
-        requestTimeLimit: .none,
+        requestTimeLimit: .noLimit,
         servedSide: .agent,
         peerSide: .client,
         dispatchRequest: { handler, _, role in
@@ -173,7 +173,7 @@ private func makeAgentCore(
         let (events, emit) = AsyncStream<CoreEvent>.makeStream()
         let reader = forwardFrames(of: peer, to: emit)
         defer { reader.cancel() }
-        let connection = await AgentSideConnection(stream: local, requestTimeLimit: .none) { _ in StubAgent() }
+        let connection = await AgentSideConnection(stream: local, requestTimeLimit: .noLimit) { _ in StubAgent() }
 
         var iterator = events.makeAsyncIterator()
         guard case .frame(.object(let fields)) = await iterator.next() else {

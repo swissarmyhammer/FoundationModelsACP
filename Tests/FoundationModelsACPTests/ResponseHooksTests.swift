@@ -382,11 +382,11 @@ private struct QuietClient: Client {
         let agent = await AgentSideConnection(
             stream: agentEnd,
             logger: log.logger,
-            requestTimeLimit: .none
+            requestTimeLimit: .noLimit
         ) { connection in
             DeferringAgent(connection: connection, probe: probe)
         }
-        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .none) { _ in QuietClient() }
+        let client = await ClientSideConnection(stream: clientEnd, requestTimeLimit: .noLimit) { _ in QuietClient() }
         do {
             _ = try await client.newSession(NewSessionRequest(cwd: hooksWorkingDirectory))
             _ = try await client.prompt(hooksPrompt)
@@ -443,7 +443,7 @@ private struct QuietClient: Client {
     @Test
     func anAgentCallOutsideAnInboundRequestRunsNothingAndSignalsDiscard() async {
         let (_, agentEnd) = InMemoryTransport.pair()
-        let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { connection in
+        let agent = await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) { connection in
             DeferringAgent(connection: connection, probe: DeferralProbe())
         }
         let discards = CallCount()

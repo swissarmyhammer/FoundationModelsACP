@@ -284,7 +284,7 @@ struct GatedPermissionConnection {
         let probes = PermissionProbes()
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         let transport = ProbeInterruptingTransport(underlying: clientTransport(clientEnd), probes: probes)
-        let client = await ClientSideConnection(stream: transport, requestTimeLimit: .none) { _ in
+        let client = await ClientSideConnection(stream: transport, requestTimeLimit: .noLimit) { _ in
             GatedPermissionClient(probes: probes, gate: gate, outcome: outcome)
         }
         // The connection finishes each update stream when it shuts down,
@@ -308,7 +308,7 @@ struct GatedPermissionConnection {
     ///
     /// - Returns: The agent side, which sends `session/request_permission`.
     func connectStubAgent() async -> AgentSideConnection {
-        await AgentSideConnection(stream: agentEnd, requestTimeLimit: .none) { _ in StubAgent() }
+        await AgentSideConnection(stream: agentEnd, requestTimeLimit: .noLimit) { _ in StubAgent() }
     }
 
     /// Waits until the next permission request reaches the handler.
