@@ -173,13 +173,19 @@ import FoundationModelsACP
 // failed the request before it waits for the caller, so a broken timeout
 // fails the test at once.
 
+/// The number of seconds in `testRequestTimeout`.
+private let testRequestTimeoutSeconds = 7
+
+/// The number of seconds in `testCallTimeout`.
+private let testCallTimeoutSeconds = 3
+
 /// The time limit in the timeout tests. No clock measures it.
-private let testRequestTimeout: Duration = .seconds(7)
+private let testRequestTimeout = Duration.seconds(testRequestTimeoutSeconds)
 
 /// The per-call time limit that a test gives beside the time limit of the
 /// connection. It differs from `testRequestTimeout`, so the list of fired
 /// timeouts tells which of the two the connection started.
-private let testCallTimeout: Duration = .seconds(3)
+private let testCallTimeout = Duration.seconds(testCallTimeoutSeconds)
 
 @Test func perRequestTimeoutFiresWhenPeerNeverAnswers() async throws {
     let (clientEnd, agentEnd) = InMemoryTransport.pair()

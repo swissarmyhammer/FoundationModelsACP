@@ -1286,7 +1286,7 @@ public actor Connection {
     /// - Parameters:
     ///   - id: The pending entry to reject when the timeout fires.
     ///   - limit: The time limit of the request. `.noLimit` schedules nothing.
-    /// - Returns: The scheduled timeout task, or `nil` for `.none`.
+    /// - Returns: The scheduled timeout task, or `nil` for `.noLimit`.
     private func makeTimeoutTask(
         for id: RequestId,
         after limit: RequestTimeLimit
