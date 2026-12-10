@@ -86,7 +86,7 @@ private final class LiveServer: Sendable {
         let record = HostRecord()
         host = Task {
             for await transport in server.connections {
-                let agent = await AgentSideConnection(stream: transport) { connection in
+                let agent = await AgentSideConnection(stream: transport, requestTimeLimit: .noLimit) { connection in
                     record.seen.withLock { $0.append(connection.connectionInfo) }
                     return InitializeOnlyAgent()
                 }
