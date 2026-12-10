@@ -53,8 +53,25 @@ comments:
     - note: `.seconds(7)` is also in Tests/FoundationModelsACPTests/SessionUpdateStreamTests.swift and OutgoingRequestEventTests.swift; no finding names those files, so they are not changed.
     - next: commit, then review. The card stays in doing.
   timestamp: 2026-12-10T20:40:17.228632+00:00
-position_column: doing
-position_ordinal: '80'
+- actor: claude-code
+  id: 01m9gveg2m319mx4hmz41d2w1a
+  text: |-
+    ### review — clean
+    - evidence: `review sha HEAD~1..HEAD` (commit 1e3a84b): 0 findings, 0 confirmed, 0 refuted, 0 failed (7 attempted); 2 files reviewed, 4 .kanban/ files excluded by .reviewignore. Both prior findings are checked. The test step reported IntegrationTests green after the fix.
+    - next: none; the card moved to done
+  timestamp: 2026-12-10T20:48:49.236011+00:00
+- actor: claude-code
+  id: 01m9gvetjjfmbncp5z1epbe8cy
+  text: |-
+    ### finish iteration 2 — clean
+    - implement: changed — Connection.swift, DisconnectTests.swift
+    - test: green — 1054 passed, IntegrationTests 9 passed, 0 warnings
+    - commit: 1e3a84b
+    - review: clean — HEAD~1..HEAD, 0 findings
+    - note: done = reviewed. The code is on step5-one-endpoint and merges to main at the step 5 release.
+  timestamp: 2026-12-10T20:48:59.986085+00:00
+position_column: done
+position_ordinal: d980
 title: 'Request time limit is a required choice: no default (step 5 break)'
 ---
 Asked by the coordinator, 2026-12-10, under the user's rule "no default that hides a missing safety value". Today `requestTimeout: Duration? = nil` is the default (no limit) at ClientSideConnection.swift:52, AgentSideConnection.swift:48 and Connection.swift:559. The change: a public type that states the choice in words, for example `RequestTimeLimit` with `.none` ("no limit") and `.after(Duration)`. The parameter becomes REQUIRED, with NO default, on each public init: ClientSideConnection, AgentSideConnection and Connection, and the internal inits follow (ClientSideConnection.swift:83, Connection.swift:608, RoleConnectionCore.swift:66). The package states no number. The per-call `timeout:` override stays as it is (nil = use the connection's choice). It goes on the step 5 branch: built on step5-one-endpoint, released with it. The users' lines go to foundationmodelsacpclient-a6 and foundationmodelsacpagent-76. #feature
