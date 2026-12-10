@@ -47,8 +47,11 @@ public final class SubprocessTransport: ACPTransport, @unchecked Sendable {
     private struct ExitState {
         /// The child's exit status — `nil` while still running.
         var status: Int32?
-        /// The callers of `waitForExit()` that wait for the exit.
-        var waiters: [CheckedContinuation<Int32, Never>] = []
+        /// The callers of `waitForExit()` that wait for the exit, by the key
+        /// of each wait, so that the cancel of one wait finds it.
+        var waiters: [UInt64: CheckedContinuation<Int32, any Error>] = [:]
+        /// The key of the next wait.
+        var nextWaiterKey: UInt64 = 0
     }
 
     /// The exit of the child. `isRunning` and `terminationStatus` read this
@@ -128,14 +131,32 @@ public final class SubprocessTransport: ACPTransport, @unchecked Sendable {
 
     /// Suspends until the child exits, with no clock and no blocking wait.
     ///
+    /// A cancel of the task ends the wait at once. A task that is cancelled
+    /// when it calls this method gets `CancellationError`, also when the child
+    /// already exited.
+    ///
     /// - Returns: The child's exit status.
-    func waitForExit() async -> Int32 {
-        await withCheckedContinuation { continuation in
-            let status = exitState.withLock { state -> Int32? in
-                if state.status == nil { state.waiters.append(continuation) }
-                return state.status
+    /// - Throws: `CancellationError` when the task is cancelled before the
+    ///   child exits.
+    func waitForExit() async throws -> Int32 {
+        let key = exitState.withLock { state in
+            defer { state.nextWaiterKey += 1 }
+            return state.nextWaiterKey
+        }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                // The cancel sets the flag of the task before its handler
+                // takes the lock, so a cancel that comes first is seen here.
+                let outcome = exitState.withLock { state -> Result<Int32, any Error>? in
+                    if Task.isCancelled { return .failure(CancellationError()) }
+                    if let status = state.status { return .success(status) }
+                    state.waiters[key] = continuation
+                    return nil
+                }
+                if let outcome { continuation.resume(with: outcome) }
             }
-            if let status { continuation.resume(returning: status) }
+        } onCancel: {
+            exitState.withLock { $0.waiters.removeValue(forKey: key) }?.resume(throwing: CancellationError())
         }
     }
 
@@ -145,8 +166,8 @@ public final class SubprocessTransport: ACPTransport, @unchecked Sendable {
     private func recordExit(status: Int32) {
         let waiters = exitState.withLock { state in
             state.status = status
-            defer { state.waiters = [] }
-            return state.waiters
+            defer { state.waiters = [:] }
+            return state.waiters.values
         }
         for waiter in waiters {
             waiter.resume(returning: status)
