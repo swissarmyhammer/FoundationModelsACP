@@ -17,7 +17,7 @@ import FoundationModelsACP
 ///   call. A shell call has the kind `execute` and its command in the title.
 ///   An `apply_patch` call has the kind `edit` and a diff: its changes and
 ///   the patch as a `DiffPatchFormat.gitPatch` text with absolute paths
-///   (see ``patchDiff(_:cwd:)``). An `update_plan` call is a plan.
+///   (see `patchDiff(_:cwd:)`). An `update_plan` call is a plan.
 /// - The output item with the same `call_id` ends the tool call, with its
 ///   text as the content.
 /// - `compacted` is one compaction line.
@@ -29,7 +29,7 @@ import FoundationModelsACP
 /// know, and each line that is not JSON. An `apply_patch` text that is not
 /// a Codex patch keeps its text as a text content of the tool call, and the
 /// reader counts it with the kind `apply_patch:<reason>`, the
-/// ``CodexPatch/ReadError/kind`` of the error.
+/// `CodexPatch.ReadError.kind` of the error.
 ///
 /// The wire id of a message is `codex-<line>`, the place of its line in the
 /// file, so two reads of the same file give the same ids.
