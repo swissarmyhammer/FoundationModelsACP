@@ -48,11 +48,12 @@ import FoundationModelsACP
         let input = AsyncThrowingStream<Data, any Error>.makeStream()
         let writes = AsyncStream<Data>.makeStream()
         let client = await ClientSideConnection(
-            stream: ScriptedTransport(bytes: input.stream, written: writes.continuation)
+            stream: ScriptedTransport(bytes: input.stream, written: writes.continuation),
+            requestTimeLimit: .noLimit
         ) { _ in HandshakeClient() }
         defer { input.continuation.finish() }
         defer { await client.close() }
-        finishStream(writes.continuation) { _ = await client.closed }
+        finishStream(writes.continuation) { _ = try await client.closed }
         let caller = Task { _ = try await client.newSession(NewSessionRequest(cwd: Self.workingDirectory)) }
         var written = writes.stream.makeAsyncIterator()
         try #require(await written.next() != nil)
