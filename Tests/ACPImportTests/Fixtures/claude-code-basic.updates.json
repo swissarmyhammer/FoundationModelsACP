@@ -57,7 +57,7 @@
         ],
         "patch" : {
           "format" : "git_patch",
-          "text" : "--- a/work/app/app.swift\n+++ b/work/app/app.swift\n@@\n-let a = 1\n+let a = 2\n"
+          "text" : "diff --git /work/app/app.swift /work/app/app.swift\n--- /work/app/app.swift\n+++ /work/app/app.swift\n@@\n-let a = 1\n+let a = 2\n"
         },
         "type" : "diff"
       }

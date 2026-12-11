@@ -168,6 +168,19 @@ private func send(_ session: URLSession, _ request: URLRequest) async throws -> 
     await live.stop()
 }
 
+@Test func aStartInACancelledTaskEndsWithCancellationError() async throws {
+    let server = try HTTPServerTransport(maximumBodyBytes: nil)
+    defer { server.stop() }
+    // The task cancels itself before it starts the server. A start that
+    // ignores the cancel waits for the port, and gives it.
+    let starter = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return try await server.start()
+    }
+
+    await #expect(throws: CancellationError.self) { try await starter.value }
+}
+
 /// The members of a JSON object.
 ///
 /// - Parameter value: The value to read.

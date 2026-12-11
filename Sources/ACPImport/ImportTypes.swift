@@ -146,11 +146,13 @@ public struct ImportedSession: Sendable, Hashable {
     public var updates: [SessionUpdate]
 
     /// The number of records (and lines that are not JSON) that the reader
-    /// did not read.
+    /// did not read, or did not read in full: the sum of ``skippedKinds``.
     public var skippedRecordCount: Int
 
     /// The kind of each skipped record, with its count. A line that is not
-    /// JSON has the kind `invalid-json`.
+    /// JSON has the kind `invalid-json`. A Codex `apply_patch` text that the
+    /// reader cannot read as a diff has the kind `apply_patch:<reason>`; its
+    /// tool call keeps the text.
     public var skippedKinds: [String: Int]
 
     /// Makes an imported session.
