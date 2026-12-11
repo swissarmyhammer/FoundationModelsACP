@@ -73,13 +73,14 @@ import Testing
             let received = AsyncStream<Void>.makeStream()
             let agent = await Connection(
                 transport: agentEnd,
+                requestTimeLimit: .noLimit,
                 requestHandler: { _, _ in
                     received.continuation.finish()
                     // Never answers: the request stays pending until the close.
                     for await _ in AsyncStream<Never>.makeStream().stream {}
                     throw CancellationError()
                 })
-            let client = await Connection(transport: clientEnd)
+            let client = await Connection(transport: clientEnd, requestTimeLimit: .noLimit)
             let call = Task { try await client.request(method: "test/wait") }
             for await _ in received.stream {}
 
@@ -88,16 +89,17 @@ import Testing
             _ = await (clientClose, agentClose)
 
             await #expect(throws: ConnectionError.closed) { try await call.value }
-            _ = await client.closed
-            _ = await agent.closed
+            _ = try await client.closed
+            _ = try await agent.closed
         }
     }
 
-    @Test func aCloseFromInsideAHandlerEndsBothConnections() async {
+    @Test func aCloseFromInsideAHandlerEndsBothConnections() async throws {
         let (clientEnd, agentEnd) = InMemoryTransport.pair()
         let holder = AsyncStream<Connection>.makeStream()
         let agent = await Connection(
             transport: agentEnd,
+            requestTimeLimit: .noLimit,
             requestHandler: { _, _ in
                 for await connection in holder.stream {
                     await connection.close()
@@ -106,12 +108,12 @@ import Testing
                 return .null
             })
         holder.continuation.yield(agent)
-        let client = await Connection(transport: clientEnd)
+        let client = await Connection(transport: clientEnd, requestTimeLimit: .noLimit)
 
         await #expect(throws: ConnectionError.closed) { try await client.request(method: "test/close") }
 
-        _ = await agent.closed
-        _ = await client.closed
+        _ = try await agent.closed
+        _ = try await client.closed
     }
 
     @Test func bothEndsOfAnInMemoryPairCancelTheirReaders() async {
