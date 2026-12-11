@@ -50,18 +50,30 @@ public final class HTTPConnectionTransport: ACPTransport {
     ///
     /// - Parameters:
     ///   - info: The id and the credential of the connection.
+    ///   - afterCancel: Runs the finish of the other direction after the
+    ///     cancel of a reader.
     ///   - onClose: Runs one time when the connection ends.
-    init(info: ACPConnectionInfo, onClose: @escaping @Sendable () -> Void) {
+    init(
+        info: ACPConnectionInfo,
+        afterCancel: @escaping AfterCancelScheduler = runInNewTask,
+        onClose: @escaping @Sendable () -> Void
+    ) {
         self.info = info
         let (bytes, incoming) = AsyncThrowingStream<Data, any Error>.makeStream()
         let (outgoing, outgoingInput) = AsyncStream<Data>.makeStream()
         // A reader of `bytes` that stops (the connection on this end
         // closed) ends the connection, as a pipe with no reader does.
         incoming.onTermination = { termination in
-            if case .cancelled = termination { outgoingInput.finish() }
+            if case .cancelled = termination { afterCancel { outgoingInput.finish() } }
         }
-        outgoingInput.onTermination = { _ in
-            incoming.finish()
+        outgoingInput.onTermination = { termination in
+            // A cancel of the reader of `outgoing` runs this handler under
+            // the lock of that reader, so the finish of `bytes` waits.
+            if case .cancelled = termination {
+                afterCancel { incoming.finish() }
+            } else {
+                incoming.finish()
+            }
             onClose()
         }
         self.bytes = bytes
