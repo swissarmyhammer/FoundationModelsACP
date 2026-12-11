@@ -16,8 +16,8 @@ import Foundation
 /// Semantics also mirror a pipe with no reader: when the reader of one end
 /// stops (its `bytes` stream is cancelled, for example because a connection
 /// on that end closed), the outgoing direction of that end finishes too, so
-/// the peer's `bytes` stream ends. A normal end of `bytes` (the peer closed)
-/// does not do this.
+/// the peer's `bytes` stream ends soon after the cancel, not during it. A
+/// normal end of `bytes` (the peer closed) does not do this.
 public struct InMemoryTransport: ACPTransport {
     /// Thrown by `write(_:)` once the outgoing direction is gone — either
     /// this end was closed or the peer stopped consuming.
@@ -38,14 +38,24 @@ public struct InMemoryTransport: ACPTransport {
     ///
     /// - Returns: The two ends of the pair; assign either role to either end.
     public static func pair() -> (InMemoryTransport, InMemoryTransport) {
+        pair(afterCancel: runInNewTask)
+    }
+
+    /// Creates two connected ends, and gives the work of a cancel to
+    /// `afterCancel`.
+    ///
+    /// - Parameter afterCancel: Runs the finish of the other direction after
+    ///   the cancel of a reader.
+    /// - Returns: The two ends of the pair.
+    static func pair(afterCancel: @escaping AfterCancelScheduler) -> (InMemoryTransport, InMemoryTransport) {
         let (firstBytes, firstContinuation) = AsyncThrowingStream<Data, any Error>.makeStream()
         let (secondBytes, secondContinuation) = AsyncThrowingStream<Data, any Error>.makeStream()
         // The first end reads firstBytes and writes through secondContinuation.
         firstContinuation.onTermination = { termination in
-            if case .cancelled = termination { secondContinuation.finish() }
+            if case .cancelled = termination { afterCancel { secondContinuation.finish() } }
         }
         secondContinuation.onTermination = { termination in
-            if case .cancelled = termination { firstContinuation.finish() }
+            if case .cancelled = termination { afterCancel { firstContinuation.finish() } }
         }
         return (
             InMemoryTransport(bytes: firstBytes, outgoing: secondContinuation),
